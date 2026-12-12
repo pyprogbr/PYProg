@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<title>PYProg: Leia-me</title>
+<style>
+body { font-family: "Segoe UI", Arial, sans-serif; color:#1f2937; background:#f7f8fa; margin:0; }
+main { max-width: 820px; margin: 0 auto; background:#fff; padding: 28px 36px; }
+header { border-bottom: 3px solid #ff7900; margin-bottom: 18px; padding-bottom: 10px; }
+h1 { margin:0; font-size: 26px; color:#1d3a57; letter-spacing: .5px; }
+.sub { color:#4b5563; margin:4px 0 0; }
+.ver { color:#ff7900; font-weight:600; margin:6px 0 0; }
+h2 { font-size: 18px; color:#1d3a57; margin: 26px 0 8px; border-left: 4px solid #ff7900; padding-left: 10px; }
+p, li { line-height: 1.5; }
+ul, ol { padding-left: 22px; }
+table { border-collapse: collapse; width: 100%; margin: 6px 0 12px; font-size: 14px; }
+th, td { border: 1px solid #d1d5db; padding: 6px 10px; text-align: left; }
+th { background:#1d3a57; color:#fff; }
+tr:nth-child(even) td { background:#f3f4f6; }
+</style>
+</head>
+<body>
+<main>
+<header>
+<h1>PYPROG</h1>
+<p class="sub">Programação de rádios: canais, ajustes, vozes e imagem de abertura</p>
+<p class="ver">Versão 1.0.2 (beta)</p>
+</header>
+<h2>1. Modelos suportados</h2>
+<table><thead><tr><th>Modelo</th><th>Programação</th><th>Vozes</th><th>Imagem de abertura</th></tr></thead><tbody>
+<tr><td>Baofeng UV-17 Pro GPS</td><td>sim</td><td>sim</td><td>sim</td></tr>
+<tr><td>Baofeng UV-21 Pro V2</td><td>sim</td><td>não</td><td>sim</td></tr>
+<tr><td>Baofeng UV-5R</td><td>sim</td><td>não</td><td>não</td></tr>
+<tr><td>Icom IC-2730A</td><td>sim</td><td>não</td><td>não</td></tr>
+<tr><td>Retevis RT3S GPS</td><td>sim</td><td>não</td><td>não</td></tr>
+</tbody></table>
+<h2>2. Como usar</h2>
+<h3>Antes de tudo</h3>
+<ul>
+<li>Ligue o cabo no computador e no rádio, com o conector até o fim, e ligue o rádio.</li>
+<li>No topo, escolha o Rádio e a Porta (COM) do cabo.</li>
+<li>Comece sempre por Ler rádio. Assim o PYProg guarda uma cópia da programação atual.</li>
+<li>Edite e depois clique em Gravar no rádio. O programa mostra o que mudou e pede confirmação.</li>
+<li>Ctrl+Z e Ctrl+Y desfazem e refazem.</li>
+<li>Em Arquivo, você salva um backup, exporta a lista de canais em PDF ou CSV e abre a pasta de backups.</li>
+</ul>
+<h3>Baofeng (UV-17 Pro GPS, UV-21 Pro V2 e UV-5R)</h3>
+<ul>
+<li>Canais: duplo clique edita. Arraste ou use Ordenar canais (por nome ou por frequência).</li>
+<li>Ajustes do rádio: o botão &quot;i&quot; explica cada item.</li>
+<li>Bloqueio de TX: ative &quot;Controlar as faixas de TX&quot; em Preferências. Os canais que transmitem fora das faixas liberadas aparecem em vermelho.</li>
+</ul>
+<h3>Icom IC-2730A</h3>
+<ul>
+<li>Use o cabo da Icom (OPC-2350LU ou compatível) e feche outros programas que usem a porta.</li>
+<li>Canais e bancos funcionam como nos Baofeng.</li>
+</ul>
+<h3>Retevis RT3S GPS</h3>
+<ul>
+<li>Feche outros programas que usem o rádio antes de conectar.</li>
+<li>Clique em Ler rádio, ou em Arquivo &gt; Abrir arquivo .rdt para editar um arquivo salvo.</li>
+<li>O menu lateral reúne as configurações do rádio, como Geral, Menu, Botões, Contatos e TGs, Zonas e Canais. Canais, zonas e listas podem ser ordenados.</li>
+</ul>
+<h3>Imagem de abertura (UV-17 Pro GPS e UV-21 Pro V2)</h3>
+<ul>
+<li>Abra uma imagem ou crie uma tela com até três linhas de texto.</li>
+<li>Clique em Enviar imagem ao rádio.</li>
+<li>Em Ajustes do rádio, deixe &quot;Tela ao ligar&quot; em &quot;Logotipo&quot; para a imagem aparecer.</li>
+</ul>
+<h3>Vozes (UV-17 Pro GPS)</h3>
+<ul>
+<li>Na aba Vozes, clique em Gerar vozes. Isso precisa de internet.</li>
+<li>Use &quot;Testar voz&quot; para ouvir antes de enviar.</li>
+<li>Clique em Enviar vozes ao rádio. Deixe o menu Voice do rádio em English.</li>
+<li>As vozes gravadas no rádio não podem ser lidas pelo PYProg, por isso não ficam guardadas em backup no computador. Para guardar as falas que você gerou, use Fazer backup na aba Vozes, antes de enviar ao rádio.</li>
+</ul>
+<h2>3. Cuidados</h2>
+<ul>
+<li>Leia o rádio e guarde uma cópia antes de gravar.</li>
+<li>Confira o modelo escolhido antes de gravar.</li>
+<li>Não desligue o rádio nem o cabo durante a gravação.</li>
+<li>Transmita apenas onde a sua licença permite (normas da Anatel).</li>
+<li>Se a conexão falhar, confira o cabo, a porta COM e se o rádio está ligado. Depois, desligue e ligue o rádio e tente de novo.</li>
+</ul>
+<h2>4. Seus arquivos</h2>
+<p>Ficam em %APPDATA%\EditorVozesBaofeng. Use Arquivo &gt; Abrir a pasta de backups para chegar lá. Essa pasta guarda os backups, os rascunhos, as vozes já geradas e as preferências. Não a apague ao atualizar.</p>
+<h2>5. Contato e licença</h2>
+<p>PYProg, desenvolvido por PU2KEU. Contato: <a href="mailto:pu2keu@gmail.com">pu2keu@gmail.com</a></p>
+<p>Site: <a href="https://pyprogbr.blogspot.com/">pyprogbr.blogspot.com</a><br>
+Versões e código-fonte: <a href="https://github.com/pyprogbr/pyprog/releases">github.com/pyprogbr/pyprog</a></p>
+<p>Projeto independente, sem vínculo com fabricantes de rádios. Distribuído sob a licença GNU GPL versão 3. Os créditos e as licenças estão na janela Sobre. Versão de testes (beta), gratuita e sem garantia. O uso é de responsabilidade do usuário.</p>
+</main>
+</body>
+</html>

@@ -126,6 +126,53 @@ def para_canal(r):
     return c, ""
 
 
+# ------------------------------------------------------------ IC-2730A
+
+# Modos do RepeaterBook que o IC-2730A grava (FM e FM estreito).
+MODOS_ICOM = {"FM": "FM", "NFM": "NFM"}
+
+
+def para_memoria_icom(r, radio):
+    """Converte um registro nos campos de um canal do IC-2730A (CHIRP).
+    Retorna (campos, motivo). Campos é None se o registro não puder ser usado."""
+    feats = radio.get_features()
+    f = round(r["freq_mhz"] * 1e6)
+    if not any(a <= f <= b for a, b in feats.valid_bands):
+        return None, "fora das faixas do rádio"
+    modo = MODOS_ICOM.get(r["modo"])
+    if modo is None:
+        return None, f"modo {r['modo']} não suportado pelo rádio"
+    campos = {"freq": f, "mode": modo, "tmode": "", "duplex": "", "offset": 0, "skip": ""}
+    tipo = (r["tom"] or "").strip()
+    if tipo in ("", "None"):
+        pass
+    elif tipo == "Tone":
+        t = _float(r["r_tone"])
+        if t is None:
+            return None, "tom que o PYProg não trata nesta versão"
+        campos.update(tmode="Tone", rtone=t)
+    elif tipo == "TSQL":
+        t = _float(r["r_tone"])
+        if t is None:
+            return None, "tom que o PYProg não trata nesta versão"
+        campos.update(tmode="TSQL", ctone=t)
+    elif tipo == "DTCS":
+        try:
+            cod = int(str(r["dtcs"]).strip())
+        except ValueError:
+            return None, "tom que o PYProg não trata nesta versão"
+        pol = (r["dtcs_pol"] or "NN").upper().ljust(2, "N")[:2]
+        campos.update(tmode="DTCS", dtcs=cod, dtcs_polarity=pol)
+    else:
+        return None, "tom que o PYProg não trata nesta versão"
+    if r["duplex"] in ("+", "-"):
+        campos.update(duplex=r["duplex"], offset=round(r["offset_mhz"] * 1e6))
+    nome = (r["nome"] or r["comentario"] or "").upper()
+    nome = "".join(c for c in nome if c in feats.valid_characters)
+    campos["name"] = nome[:feats.valid_name_length]
+    return campos, ""
+
+
 # ------------------------------------------------------------ localização do computador
 
 _PS_LOCALIZACAO = r"""

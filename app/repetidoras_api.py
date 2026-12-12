@@ -12,7 +12,7 @@ import urllib.request
 import repetidoras as rep
 
 # Idêntico ao aprovado pela RepeaterBook. Não trocar a versão sem nova aprovação.
-USER_AGENT = "PYProg/1.0.1 (Windows; +mailto:pu2keu@gmail.com)"
+USER_AGENT = "PYProg/1.0.2 (Windows; +mailto:pu2keu@gmail.com)"
 URL_BASE = "https://www.repeaterbook.com/api/exportROW.php"
 ATRIBUICAO = "Data courtesy of RepeaterBook.com."
 TEMPO_LIMITE = 40

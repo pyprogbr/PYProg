@@ -17,13 +17,15 @@ URL_DOC = "https://www.repeaterbook.com/wiki/doku.php?id=api"
 
 
 class JanelaRepetidoras(tk.Toplevel):
-    def __init__(self, app, perfil, aba=None):
+    def __init__(self, app, perfil, aba=None, icom=False):
         """app: janela principal. perfil: perfil do rádio escolhido (para conferir os canais).
         aba: tela de programação, só quando há um arquivo de rádio aberto (necessário para adicionar)."""
         super().__init__(app.raiz)
         self.app = app
         self.aba = aba
-        self.prog = aba.prog if aba is not None else None
+        self.icom = icom
+        self.radio = aba.radio if (icom and aba is not None) else None
+        self.prog = None if icom else (aba.prog if aba is not None else None)
         self.perfil = perfil
         self.title("Buscar repetidoras")
         self.transient(app.raiz)
@@ -313,7 +315,10 @@ class JanelaRepetidoras(tk.Toplevel):
         self.resultado = []
         prontas = 0
         for i, (r, dist) in enumerate(achados):
-            canal, motivo = rep.para_canal(r)
+            if self.icom:
+                canal, motivo = rep.para_memoria_icom(r, self.radio) if self.radio else (None, "abra o rádio")
+            else:
+                canal, motivo = rep.para_canal(r)
             if canal is None:
                 situacao, tag = f"Não usada: {motivo}", "nao"
             else:
@@ -382,6 +387,9 @@ class JanelaRepetidoras(tk.Toplevel):
 
     # ------------------------------------------------------------ adicionar
     def _adiciona(self):
+        if self.icom:
+            self._adiciona_icom()
+            return
         if self.prog is None:
             messagebox.showinfo("Buscar repetidoras",
                                 "Para adicionar canais, abra ou leia um rádio antes. A busca funciona sem isso.",
@@ -396,6 +404,54 @@ class JanelaRepetidoras(tk.Toplevel):
         linhas = cv.converte(escolhidos, destino)
         cu.JanelaRevisao(self.app, linhas, destino, ao_importar=self._coloca,
                          origem_nome="RepeaterBook")
+
+    def _adiciona_icom(self):
+        if self.radio is None:
+            messagebox.showinfo("Buscar repetidoras",
+                                "Para adicionar canais, abra ou leia um rádio antes. A busca funciona sem isso.",
+                                parent=self)
+            return
+        escolhidos = [self.resultado[int(i)][2] for i in sorted(self.marcadas, key=int)
+                      if self.resultado[int(i)][2] is not None]
+        if not escolhidos:
+            messagebox.showinfo("Buscar repetidoras", "Nenhuma repetidora pronta está marcada.", parent=self)
+            return
+        self._coloca_icom(escolhidos)
+
+    def _coloca_icom(self, campos_lista):
+        """Grava as repetidoras nos canais vazios do IC-2730A, na ordem em que foram marcadas."""
+        import icom2730 as ic
+        radio = self.radio
+        lo, hi = radio.get_features().memory_bounds
+        livres = [n for n in range(max(1, lo), hi + 1) if radio.get_memory(n).empty]
+        if len(campos_lista) > len(livres):
+            messagebox.showinfo(
+                "Buscar repetidoras",
+                f"Há só {len(livres)} canais livres no rádio e {len(campos_lista)} repetidoras para colocar. "
+                "Apague canais antes.", parent=self)
+            return False
+        prontos = []
+        for campos, n in zip(campos_lista, livres):
+            m = radio.get_memory(n).dupe()
+            m.number = n
+            m.empty = False
+            for k, v in campos.items():
+                setattr(m, k, v)
+            try:
+                ic.valida(radio, m)
+            except ic.ErroIcom as e:
+                messagebox.showerror("Buscar repetidoras",
+                                     f"A repetidora {campos.get('name') or campos['freq']} não pode ser gravada "
+                                     f"no IC-2730A:\n{e}", parent=self)
+                return False
+            prontos.append(m)
+        for m in prontos:
+            radio.set_memory(m)
+        self.aba._registra_edicao()
+        self.aba._atualiza_tudo()
+        self.app.status.config(text=f"{len(prontos)} repetidoras adicionadas. Confira e use Gravar no rádio.")
+        self.destroy()
+        return True
 
     def _coloca(self, canais):
         """Coloca as repetidoras nas posições livres da zona visível (ou da lista, sem zonas)."""

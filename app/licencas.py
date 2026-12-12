@@ -3,22 +3,28 @@
 import os
 import sys
 import tkinter as tk
+import tkinter.font as tkfont
 import webbrowser
 from tkinter import ttk
 
 import tema
 
 PASTA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "licencas")
-URL_PROJETO = "https://github.com/pyprogbr/PYProg"
+URL_PROJETO = "https://github.com/pyprogbr/pyprog"
+URL_VERSOES = "https://github.com/pyprogbr/pyprog/releases"
+URL_SITE = "https://pyprogbr.blogspot.com/"
 EMAIL = "pu2keu@gmail.com"
 URL_CHIRP = "https://www.chirpmyradio.com"
 URL_GPL = "https://www.gnu.org/licenses/gpl-3.0.html"
+COR_LINK = "#1F5FAD"
+COR_LINK_H = "#174A8A"
 
 AVISO_BETA = ("Esta é uma versão de testes (beta), distribuída gratuitamente e sem garantia de qualquer tipo, "
               "podendo conter falhas. Antes de gravar alterações, confira o modelo selecionado e guarde uma "
-              "cópia da programação. As vozes e a imagem de abertura gravadas no rádio não podem ser lidas de "
-              "volta pelo computador: depois de trocadas, as originais não podem ser restauradas. O uso é de "
-              "responsabilidade exclusiva do usuário e deve observar as normas da Anatel.")
+              "cópia da programação. As vozes e a imagem de abertura gravadas no rádio não podem ser lidas "
+              "pelo PYProg, por isso não ficam guardadas em backup no computador. Depois de trocadas, as originais "
+              "não podem ser restauradas. O uso é de responsabilidade exclusiva do usuário e deve observar as "
+              "normas da Anatel.")
 
 
 def _texto(caminho):
@@ -133,20 +139,32 @@ def janela_sobre(app, nome, versao):
     ttk.Label(nomes, text=f"Versão {versao}", style="Suave.TLabel").pack(anchor="w")
 
     def link(pai, texto, url):
-        l = tk.Label(pai, text=texto, fg=tema.C["primario"], bg=tema.C["fundo"], cursor="hand2", font="TkDefaultFont")
+        # Link em azul e sublinhado, com a cor mais escura ao passar o mouse.
+        fonte_link = tkfont.nametofont("TkDefaultFont").copy()
+        fonte_link.configure(underline=True)
+        l = tk.Label(pai, text=texto, fg=COR_LINK, bg=tema.C["fundo"], cursor="hand2", font=fonte_link)
         l.bind("<Button-1>", lambda e: webbrowser.open(url))
+        l.bind("<Enter>", lambda e: l.configure(fg=COR_LINK_H))
+        l.bind("<Leave>", lambda e: l.configure(fg=COR_LINK))
         return l
 
     def bloco(titulo, texto):
         ttk.Label(f, text=titulo, font=app.fonte_negrito).pack(anchor="w", pady=(14, 2))
         ttk.Label(f, text=texto, wraplength=larg, justify="left").pack(anchor="w")
 
-    ttk.Label(f, text="Programação de rádios: canais, ajustes, vozes e imagem de abertura.",
+    ttk.Label(f, text="Programação de rádios: canais, configurações, vozes e imagem de abertura.",
               wraplength=larg, justify="left").pack(anchor="w", pady=(12, 0))
     autor = ttk.Frame(f)
     autor.pack(anchor="w", pady=(10, 0))
     ttk.Label(autor, text="Desenvolvido por PU2KEU.  Contato: ").pack(side="left")
     link(autor, EMAIL, f"mailto:{EMAIL}").pack(side="left")
+    l0 = ttk.Frame(f)
+    l0.pack(anchor="w", pady=(4, 0))
+    link(l0, "Site do PYProg", URL_SITE).pack(side="left")
+    ttk.Label(l0, text="   ").pack(side="left")
+    link(l0, "Versões no GitHub", URL_VERSOES).pack(side="left")
+    ttk.Label(l0, text="   ").pack(side="left")
+    link(l0, "Código-fonte", URL_PROJETO).pack(side="left")
 
     bloco("CHIRP", "O PYProg usa código e informações do CHIRP, programa livre de programação de rádios, "
                    "distribuído sob a licença GNU GPL versão 3, sem garantia de qualquer tipo. Por isso o PYProg "
@@ -161,7 +179,7 @@ def janela_sobre(app, nome, versao):
                          "Vakulenko, para os arquivos dos rádios DMR. "
                          "A geração de vozes usa um serviço on-line de terceiros (vozes neurais "
                          "da Microsoft), sujeito aos termos desse serviço.")
-    ttk.Label(f, text="Projeto independente, sem vínculo com fabricantes de rádios ou com o projeto CHIRP.",
+    ttk.Label(f, text="Projeto independente, sem vínculo com fabricantes de rádios.",
               wraplength=larg, justify="left", font=app.fonte_negrito).pack(anchor="w", pady=(14, 0))
     bloco("AVISO", AVISO_BETA)
 

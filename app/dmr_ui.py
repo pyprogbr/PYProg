@@ -551,7 +551,8 @@ class AbaDMR:
         mo.add_separator()
         mo.add_nota("Os canais vazios vão para o fim e os números são\n"
                     "refeitos a partir do 1. As zonas e as listas de\n"
-                    "varredura continuam com os mesmos canais.")
+                    "varredura são atualizadas para continuar apontando\n"
+                    "para os mesmos canais.")
         mo.anexa(mb)
         mb.pack(side="left")
         ttk.Label(self.f_canais, text="Arraste um canal para mudar a ordem  ·  botão direito: mais opções",

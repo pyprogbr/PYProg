@@ -556,10 +556,13 @@ class App:
     # ------------------------------------------------------------ menu lateral
     def buscar_repetidoras_janela(self):
         """Busca de repetidoras: não precisa de arquivo aberto; o rádio escolhido define os limites."""
-        if self.modelo_radio in RADIOS_ICOM or self.modelo_radio in RADIOS_DMR:
+        if self.modelo_radio in RADIOS_DMR:
             messagebox.showinfo("Buscar repetidoras",
-                                "A busca de repetidoras por enquanto vale só para os rádios Baofeng.",
+                                "A busca de repetidoras por enquanto não vale para o Retevis RT3S.",
                                 parent=self.raiz)
+            return
+        if self.modelo_radio in RADIOS_ICOM:
+            repetidoras_ui.JanelaRepetidoras(self, None, self.icom, icom=True)
             return
         aba = self.programacao
         perfil = aba.prog.perfil if aba.prog else programacao.perfil_de(self.modelo_radio)
