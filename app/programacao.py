@@ -41,7 +41,7 @@ CODIGOS_DCS = tuple(sorted((
     244, 245, 246, 251, 252, 255, 261, 263, 265, 266, 271, 274, 306, 311, 315, 325, 331, 332,
     343, 346, 351, 356, 364, 365, 371, 411, 412, 413, 423, 431, 432, 445, 446, 452, 454, 455,
     462, 464, 465, 466, 503, 506, 516, 523, 526, 532, 546, 565, 606, 612, 624, 627, 631, 632,
-    654, 662, 664, 703, 712, 723, 731, 732, 734, 743, 754, 645)))
+    654, 662, 664, 703, 712, 723, 731, 732, 734, 743, 754)))
 
 SEM_TOM = "Desligado"
 OPCOES_TOM = ([SEM_TOM] + [f"{t:.1f}" for t in TONS_CTCSS]
@@ -535,17 +535,17 @@ FAIXAS_RADIOAMADOR_BR = [
     (144.0, 148.0, "VHF 2 m (radioamador)"),
     (220.0, 225.0, "VHF 1,3 m (radioamador)"),
     (430.0, 440.0, "UHF 70 cm (radioamador)"),
-    (462.0, 467.0, "FRS"),
+    (462.0, 467.0, "FRS (padrão dos EUA, não é padrão Brasil)"),
 ]
 FAIXAS_LIBERADAS_PADRAO = list(FAIXAS_RADIOAMADOR_BR)
 
 
-def em_faixa_radioamador(hz):
+def em_faixa_radioamador(hz, faixas=None):
     # Bordas inclusivas, com a mesma regra de dentro_das_faixas (cores e avisos da lista).
-    return hz is not None and dentro_das_faixas(hz, FAIXAS_RADIOAMADOR_BR)
+    return hz is not None and dentro_das_faixas(hz, faixas or FAIXAS_RADIOAMADOR_BR)
 
 
-def candidatos_radioamador(prog, acao):
+def candidatos_radioamador(prog, acao, faixas=None):
     if acao not in ("bloquear", "liberar"):
         raise ErroProgramacao("Ação de TX desconhecida.")
     numeros = []
@@ -553,13 +553,13 @@ def candidatos_radioamador(prog, acao):
         if c.vazio:
             continue
         if acao == "bloquear":
-            if c.duplex != "Sem TX" and not em_faixa_radioamador(c.tx):
+            if c.duplex != "Sem TX" and not em_faixa_radioamador(c.tx, faixas):
                 numeros.append(c.numero)
         elif c.duplex == "Sem TX":
             tx = tx_original(prog, c)
             if tx is None:
                 tx = c.rx  # mesmo fallback simplex do desbloqueio individual
-            if c.modo != "AM" and c.p.tx_valido(tx) and em_faixa_radioamador(tx):
+            if c.modo != "AM" and c.p.tx_valido(tx) and em_faixa_radioamador(tx, faixas):
                 numeros.append(c.numero)
     return numeros
 

@@ -135,6 +135,13 @@ class Codeplug:
         o = OFF_CONTATOS + (i - 1) * 36
         return _txt(self.mem[o + 4:o + 36])
 
+    def contato_id(self, i):
+        """ID (TG ou número de chamada) do contato i; 0 se não existir."""
+        if not 1 <= i <= TOTAL_CONTATOS:
+            return 0
+        o = OFF_CONTATOS + (i - 1) * 36
+        return self.mem[o] | self.mem[o + 1] << 8 | self.mem[o + 2] << 16
+
     def canal(self, n):
         c = self._canal(n)
         if not _valido(c[32:]):
@@ -149,6 +156,7 @@ class Codeplug:
             "cc": str((c[1] >> 4) & 15) if digital else "",
             "slot": str((c[1] >> 2) & 3) if digital else "",
             "contato": self.contato(struct.unpack_from("<H", c, 6)[0]) if digital else "",
+            "tg": self.contato_id(struct.unpack_from("<H", c, 6)[0]) if digital else 0,
             "tom_rx": "" if digital else _tom(struct.unpack_from("<H", c, 24)[0]),
             "tom_tx": "" if digital else _tom(struct.unpack_from("<H", c, 26)[0]),
             "potencia": pot,
@@ -261,7 +269,11 @@ class Codeplug:
 
         def modo(c):
             return (c["modo"] == "Digital",) if por_modo else ()
-        if por == "nome":
+        if por == "tg":
+            # analógicos não têm contato: vão para o fim, depois de todos os digitais
+            canais.sort(key=lambda c: modo(c) + (c["modo"] == "Analógico", c["tg"], c["nome"].casefold(),
+                                                 c["numero"]))
+        elif por == "nome":
             canais.sort(key=lambda c: modo(c) + (c["nome"].casefold() == "", c["nome"].casefold(), c["rx"],
                                                  c["numero"]))
         else:

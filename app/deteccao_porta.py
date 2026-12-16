@@ -13,7 +13,7 @@ import uv5r
 ACK = b"\x06"
 # Portas que não são cabo de programação (um fone ou GPS Bluetooth, por exemplo)
 EXCLUIDAS = ("bluetooth",)
-SEM_TESTE = {"IC2730A", "RT3S"}
+SEM_TESTE = {"RT3S"}
 
 RESPONDEU = "respondeu"
 SEM_RESPOSTA = "sem resposta"
@@ -60,6 +60,19 @@ def procura(chave, portas, progresso=None):
     """Testa as portas e devolve [(porta, RESPONDEU | SEM_RESPOSTA | NAO_ABRIU), ...]."""
     if chave in SEM_TESTE:
         raise ErroDeteccao("Este modelo não tem identificação automática de porta. Escolha a porta na lista.")
+    if chave == "IC2730A":
+        import icom2730
+        resultado = []
+        for porta in candidatas(portas):
+            if progresso:
+                progresso(porta)
+            try:
+                ok = icom2730.identifica(porta)
+            except Exception:
+                resultado.append((porta, NAO_ABRIU))
+                continue
+            resultado.append((porta, RESPONDEU if ok else SEM_RESPOSTA))
+        return resultado
     if chave != "UV5R" and chave not in cr.CLONE:
         raise ErroDeteccao("Modelo sem identificação de porta.")
     resultado = []

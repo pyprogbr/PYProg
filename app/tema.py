@@ -92,6 +92,24 @@ def icone(nome, px, cor):
     return _ICONES[chave]
 
 
+_ICONES_COR = {}
+
+
+def icone_cor(nome, px, apagado=False):
+    """Ícone colorido (arquivo com sufixo -cor, sem máscara): mantém as cores; apagado fica transparente."""
+    chave = (nome, px, apagado)
+    if chave not in _ICONES_COR:
+        try:
+            from PIL import Image
+            im = Image.open(os.path.join(PASTA_ICONES, nome + ".png")).convert("RGBA").resize((px, px), Image.LANCZOS)
+            if apagado:
+                im.putalpha(im.getchannel("A").point(lambda v: int(v * 0.35)))
+            _ICONES_COR[chave] = _foto(im)
+        except Exception:
+            _ICONES_COR[chave] = tk.PhotoImage(width=px, height=px)
+    return _ICONES_COR[chave]
+
+
 def tam_icone():
     """Tamanho dos ícones dos botões, proporcional à letra (acompanha a escala do Windows)."""
     return max(14, round(tkfont.nametofont("TkDefaultFont").metrics("linespace") * 0.9))
@@ -323,13 +341,16 @@ def aplica(raiz, fonte_destaque, fonte_negrito):
     return s
 
 
-def botao(pai, texto, comando, icone_nome=None, estilo="TButton", **kw):
+def botao(pai, texto, comando, icone_nome=None, estilo="TButton", tam=None, **kw):
     """Botão com ícone e texto. O ícone muda de cor com o botão desabilitado."""
     b = ttk.Button(pai, text=texto, command=comando, style=estilo, **kw)
     if icone_nome:
-        px = tam_icone()
-        normal = icone(icone_nome, px, C["secundario_texto"])
-        apagado = icone(icone_nome, px, C["desabilitado"])
+        px = tam or tam_icone()
+        if icone_nome.endswith("-cor"):
+            normal, apagado = icone_cor(icone_nome, px), icone_cor(icone_nome, px, apagado=True)
+        else:
+            normal = icone(icone_nome, px, C["secundario_texto"])
+            apagado = icone(icone_nome, px, C["desabilitado"])
         b.configure(image=(normal, "disabled", apagado), compound="left" if texto else "image")
     return b
 
@@ -667,11 +688,21 @@ def imagem_engrenagem(px, cor="#2C435B", dentes=8, furo=0.21, topo=0.16):
 
 
 
+def _textos(itens):
+    """Textos de todos os itens do menu lateral, inclusive os filhos (a lista de filhos é o último campo)."""
+    for item in itens:
+        yield item[1]
+        filhos = next((x for x in item[2:] if isinstance(x, list)), [])
+        yield from _textos(filhos)
+
+
 class MenuLateral(tk.Frame):
     """Menu lateral escuro com as seções do rádio escolhido (no lugar das abas horizontais).
 
-    define(grupos) recebe [(título, [(chave, texto, ícone), ...]), ...]; ao_escolher(chave) é chamada
-    no clique, em Enter ou em Espaço. Recolhido, mostra só os ícones, com o nome da seção na dica."""
+    define(grupos) recebe [(título, [(chave, texto, ícone, filhos), ...]), ...]; filhos é uma lista de
+    (chave, texto, filhos) em qualquer profundidade (ou [] / omitido). Os filhos aparecem recuados abaixo
+    do item e não têm ícone. ao_escolher(chave) é chamada no clique, em Enter ou em Espaço. Recolhido,
+    mostra só os ícones dos itens principais, com o nome da seção na dica."""
 
     def __init__(self, pai, ao_escolher, ao_recolher=None, recolhido=False, fonte_negrito=None):
         super().__init__(pai, bg=C["lateral"])
@@ -731,7 +762,7 @@ class MenuLateral(tk.Frame):
                                       C["lateral_texto"]))
         fonte = tkfont.nametofont("TkDefaultFont")
         largura = max([fonte.measure("Contatos e TGs")]
-                      + [fonte.measure(t) for _, itens in self.grupos for _, t, _ in itens])
+                      + [fonte.measure(t) for _, itens in self.grupos for t in _textos(itens)])
         for titulo, itens in self.grupos:
             if not itens:
                 continue
@@ -740,23 +771,36 @@ class MenuLateral(tk.Frame):
             else:
                 tk.Label(self.dentro, text=titulo.upper(), bg=C["lateral"], fg=C["lateral_titulo"],
                          font=self.fonte_negrito, anchor="w").pack(fill="x", padx=18, pady=(10, 4))
-            for chave, texto, nome_icone in itens:
+            for item in itens:
+                chave, texto, nome_icone, *resto = item
                 self._linha(chave, texto, nome_icone, px)
+                if resto and resto[0] and not self.recolhido:
+                    self._filhos(resto[0], px, 1)
         if not self.recolhido:
             tk.Frame(self.dentro, bg=C["lateral"], width=largura + px + 84, height=1).pack()
         self.dentro.update_idletasks()
         self._ajusta()
         self._pinta()
 
-    def _linha(self, chave, texto, nome_icone, px):
+    def _filhos(self, filhos, px, nivel):
+        for item in filhos:
+            chave, texto, *resto = item
+            self._linha(chave, texto, None, px, nivel)
+            if resto and resto[0]:
+                self._filhos(resto[0], px, nivel + 1)
+
+    def _linha(self, chave, texto, nome_icone, px, nivel=0):
         f = tk.Frame(self.dentro, bg=C["lateral"], cursor="hand2", takefocus=1, highlightthickness=1,
                      highlightbackground=C["lateral"], highlightcolor=C["lateral_texto"])
         f.pack(fill="x", padx=8, pady=1)
         ic = tk.Label(f, bg=C["lateral"])
-        ic.pack(side="left", padx=(10, 10), pady=max(5, px // 3))
+        if nivel == 0:
+            ic.pack(side="left", padx=(10, 10), pady=max(5, px // 3))
         tx = tk.Label(f, text=texto, bg=C["lateral"], fg=C["lateral_texto"], anchor="w")
         if not self.recolhido:
-            tx.pack(side="left", fill="x", expand=True, padx=(0, 10))
+            recuo = (10 + 22 * nivel) if nivel else 0
+            tx.pack(side="left", fill="x", expand=True, padx=(recuo, 10),
+                    pady=(max(3, px // 5), max(3, px // 5)) if nivel else 0)
         self.linhas[chave] = (f, ic, tx, nome_icone, px)
         for w in (f, ic, tx):
             w.bind("<Button-1>", lambda e, k=chave: self.ao_escolher(k))
@@ -778,7 +822,7 @@ class MenuLateral(tk.Frame):
             fundo = C["lateral_ativo"] if ativo else C["lateral_hover"] if chave == sobre else C["lateral"]
             cor = C["lateral_ativo_texto"] if ativo else C["lateral_texto"]
             f.configure(bg=fundo, highlightbackground=fundo)
-            ic.configure(bg=fundo, image=icone(nome_icone, px, cor))
+            ic.configure(bg=fundo, image=icone(nome_icone, px, cor) if nome_icone else "")
             tx.configure(bg=fundo, fg=cor, font=self.fonte_negrito if ativo else "TkDefaultFont")
 
 
@@ -821,9 +865,9 @@ def botoes_historico(barra, desfazer, refazer):
 class LinhaArquivo(ttk.Frame):
     """Linha abaixo dos comandos: de onde veio a programação, aviso de alterações não salvas e contagens."""
 
-    def __init__(self, pai):
+    def __init__(self, pai, embaixo=False):
         super().__init__(pai, padding=(16, 0, 16, 10), style="Comandos.TFrame")
-        self.pack(fill="x")
+        self.pack(fill="x", side="bottom" if embaixo else "top")
         self.nome = ttk.Label(self, style="ComandosSuave.TLabel")
         self.nome.pack(side="left")
         self.mod = ttk.Label(self, style="Aviso.TLabel")
@@ -832,7 +876,7 @@ class LinhaArquivo(ttk.Frame):
         self.cont.pack(side="right")
         self._dica = ""
         dica_ao_parar(self.nome, lambda: self._dica)
-        tk.Frame(pai, bg=C["borda_suave"], height=1).pack(fill="x")
+        tk.Frame(pai, bg=C["borda_suave"], height=1).pack(fill="x", side="bottom" if embaixo else "top")
 
     def mostra(self, origem, contagens="", modificado=False, caminho=""):
         curto = origem if len(origem) <= 72 else origem[:36] + "…" + origem[-34:]

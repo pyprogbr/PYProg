@@ -205,6 +205,27 @@ def le_localizacao(texto):
     return lat, lon
 
 
+def cidade_do_ponto(lat, lon, timeout=8):
+    """Cidade e UF do ponto (OpenStreetMap, uma consulta por vez). Vazio se não for possível."""
+    import json
+    import urllib.parse
+    import urllib.request
+    url = "https://nominatim.openstreetmap.org/reverse?" + urllib.parse.urlencode(
+        {"format": "jsonv2", "lat": f"{lat:.5f}", "lon": f"{lon:.5f}", "zoom": 10, "accept-language": "pt-BR"})
+    pedido = urllib.request.Request(url, headers={"User-Agent": "PYProg/1.0.3 (Windows; +mailto:pu2keu@gmail.com)"})
+    try:
+        with urllib.request.urlopen(pedido, timeout=timeout) as r:
+            dados = json.loads(r.read().decode("utf-8", "replace"))
+    except Exception:
+        return ""
+    a = dados.get("address") or {}
+    cidade = next((a[k] for k in ("city", "town", "village", "municipality") if a.get(k)), "")
+    uf = (a.get("ISO3166-2-lvl4") or "").split("-")[-1]
+    if not cidade:
+        return ""
+    return f"{cidade}/{uf}" if uf else cidade
+
+
 def localizacao_windows(timeout=20):
     """Pede a localização ao serviço de localização do Windows 10 e 11.
     Levanta RuntimeError com o motivo se não for possível (desligado, negado ou sem suporte)."""

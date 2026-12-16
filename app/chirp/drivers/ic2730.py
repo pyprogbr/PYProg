@@ -914,7 +914,7 @@ class IC2730Radio(icf.IcomCloneModeRadio):
         options = ["5", "10", "15"]
         rx = RadioSettingValueList(options, current_index=_sets.atmpskiptym)
         rset = RadioSetting("settings.atmpskiptym",
-                            "-- A Band: Temp Skip Time (Secs)", rx)
+                            "-- A Band: Temp Skip Time (min)", rx)
         abset.append(rset)
 
         rx = RadioSettingValueBoolean(bool(_sets.aprgskpscn))
@@ -961,7 +961,7 @@ class IC2730Radio(icf.IcomCloneModeRadio):
         options = ["5", "10", "15"]
         rx = RadioSettingValueList(options, current_index=_sets.btmpskiptym)
         rset = RadioSetting("settings.btmpskiptym",
-                            "-- B Band: Temp Skip Time (Secs)", rx)
+                            "-- B Band: Temp Skip Time (min)", rx)
         abset.append(rset)
 
         rx = RadioSettingValueBoolean(bool(_sets.bprgskpscn))

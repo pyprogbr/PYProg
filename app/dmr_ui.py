@@ -10,6 +10,7 @@ from tkinter import filedialog, messagebox, simpledialog, ttk
 import arrastar
 import configuracao_radio as cr
 import dmr380 as dm
+import retencao_backups as rb
 import exportar
 import tema
 
@@ -544,6 +545,7 @@ class AbaDMR:
         mo = tema.MenuDesenhado(self.app.raiz)
         mo.add_command(label="Por nome (A a Z)", command=lambda: self.ordenar("nome"))
         mo.add_command(label="Por frequência", command=lambda: self.ordenar("frequencia"))
+        mo.add_command(label="Por TG (contato)", command=lambda: self.ordenar("tg"))
         mo.add_separator()
         mo.add_command(label="Analógicos e digitais separados, por nome", command=lambda: self.ordenar("nome", True))
         mo.add_command(label="Analógicos e digitais separados, por frequência",
@@ -672,7 +674,8 @@ class AbaDMR:
         mudou = sum(1 for a, b in mapa.items() if a != b)
         self.alterado()
         self.tv.yview_moveto(0)
-        criterio = ("nome" if por == "nome" else "frequência") + (", analógicos antes dos digitais" if por_modo else "")
+        criterio = {"nome": "nome", "tg": "TG (contato), analógicos no fim"}.get(por, "frequência") \
+            + (", analógicos antes dos digitais" if por_modo else "")
         self.app.status.config(text=(f"Canais ordenados por {criterio}: "
                                      f"{mudou} mudaram de número; zonas e varreduras atualizadas."
                                      if mudou else "Os canais já estavam nessa ordem."))
@@ -1816,6 +1819,7 @@ class AbaDMR:
                 destino = os.path.join(self.app.pasta_backup(), f"Lido_{time.strftime('%Y-%m-%d_%H-%M-%S')}_"
                                                                 f"{self.app.modelo_radio}.rdt")
                 cp.salva(destino)
+                rb.poda(self.app.pasta_backup(), "Lido_", self.app.modelo_radio)
                 copia = f"Backup automático: {os.path.basename(destino)}"
             except OSError as e:
                 copia = f"Não foi possível guardar o backup: {e}"
@@ -1871,6 +1875,7 @@ class AbaDMR:
                                                 f"Antes_gravar_{time.strftime('%Y-%m-%d_%H-%M-%S')}_"
                                                 f"{self.app.modelo_radio}.rdt")
                     copia.salva(res["copia"])            # sem a cópia salva, não grava
+                    rb.poda(self.app.pasta_backup(), "Antes_gravar_", self.app.modelo_radio)
                 r.grava_tudo(alvo, prog(ini_grava, 100, "Gravando"))
                 r.reinicia()
             finally:

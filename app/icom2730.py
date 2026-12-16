@@ -158,6 +158,28 @@ def _abre_porta(porta, classe=None):
         raise ErroIcom(f"Não foi possível abrir a porta {porta}: {e}") from e
 
 
+class _SondaPorta:
+    """Só o necessário para a pergunta de identificação do CHIRP (icf.get_model_data)."""
+    _raw_frames = ic2730.IC2730Radio._raw_frames
+    get_payload = icf.IcomCloneModeRadio.get_payload
+
+    def __init__(self, pipe):
+        self.pipe = pipe
+
+
+def identifica(porta):
+    """True se o rádio na porta é um IC-2730A. Só envia a pergunta de identificação, sem dados
+    de programação e sem gravar nada. Portas que não abrem ou não respondem dão False."""
+    s = _abre_porta(porta)
+    try:
+        md = icf.get_model_data(_SondaPorta(s), mdata=b"\x00\x00\x00\x00")
+        return md[0:4] == ic2730.IC2730Radio.get_model()
+    except (errors.RadioNoResponse, errors.RadioError, errors.InvalidDataError):
+        return False
+    finally:
+        s.close()
+
+
 def _executa(fn):
     try:
         return fn()

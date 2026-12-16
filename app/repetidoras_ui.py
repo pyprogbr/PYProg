@@ -1,9 +1,12 @@
 """Janela de busca de repetidoras (consulta direta à RepeaterBook) e entrada dos canais escolhidos."""
 import tkinter as tk
+import os
+import time
 import webbrowser
-from tkinter import messagebox, ttk
+from tkinter import filedialog, messagebox, simpledialog, ttk
 
 import conversao as cv
+import exportar
 import conversao_ui as cu
 import organiza as org
 import repetidoras_api as api
@@ -31,6 +34,7 @@ class JanelaRepetidoras(tk.Toplevel):
         self.transient(app.raiz)
         self.resizable(True, True)
         self.regs, self.tem_coord = [], False
+        self.nomes_editados = {}
         self.marcadas = set()
         self.resultado = []   # (registro, distância, canal ou None, situação)
 
@@ -39,7 +43,7 @@ class JanelaRepetidoras(tk.Toplevel):
 
         topo = ttk.Frame(f)
         topo.pack(fill="x")
-        self.bt_token = ttk.Menubutton(topo, text="Token da RepeaterBook")
+        self.bt_token = ttk.Menubutton(topo, text="Gerenciar token")
         self.bt_token.pack(side="left")
         self.menu_token = tk.Menu(self.bt_token, tearoff=0)
         self.bt_token["menu"] = self.menu_token
@@ -55,9 +59,6 @@ class JanelaRepetidoras(tk.Toplevel):
             v = tk.BooleanVar(value=False)
             self.bandas_vars.append(v)
             ttk.Checkbutton(bandas, text=nome, variable=v).pack(side="left", padx=(0, 14))
-        self.bt_buscar = ttk.Button(bandas, text="Buscar repetidoras", command=self._consulta)
-        self.bt_buscar.pack(side="left", padx=(18, 0))
-        tema.dica_ao_parar(self.bt_buscar, self._texto_dica_busca)
         self.so_an = tk.BooleanVar(value=True)
         ttk.Checkbutton(grade, text="Só modos analógicos (FM)", variable=self.so_an
                         ).grid(row=1, column=1, sticky="w", padx=8, pady=3)
@@ -83,13 +84,28 @@ class JanelaRepetidoras(tk.Toplevel):
         self.e_km.pack(side="left", padx=(4, 0))
         ttk.Button(pt, text="Usar minha localização", command=self._localiza).pack(side="left", padx=(12, 0))
         ttk.Button(pt, text="Ver ponto no mapa", command=self._mapa).pack(side="left", padx=(8, 0))
+        self.bt_buscar = ttk.Button(pt, text="Buscar repetidoras", command=self._consulta)
+        self.bt_buscar.pack(side="left", padx=(18, 0))
+        tema.dica_ao_parar(self.bt_buscar, self._texto_dica_busca)
+        self.lb_cidade = ttk.Label(grade, text=(salvo or {}).get("cidade", ""), style="Suave.TLabel")
+        self.lb_cidade.grid(row=3, column=1, sticky="w", padx=8)
+        self.e_lat.bind("<FocusOut>", self._coords_digitadas)
+        self.e_lon.bind("<FocusOut>", self._coords_digitadas)
+        # Os filtros aplicam sozinhos: ao mudar uma banda, um modo, o ponto ou o raio, a lista se atualiza.
+        for v in self.bandas_vars:
+            v.trace_add("write", lambda *_: self._aplica())
+        for v in (self.so_an, self.so_abertas, self.lat, self.lon, self.km):
+            v.trace_add("write", lambda *_: self._aplica())
+        for e in (self.e_lat, self.e_lon, self.e_km):
+            e.bind("<FocusOut>", lambda _e: self._aplica(salvar=True))
+            e.bind("<Return>", lambda _e: self._aplica(salvar=True))
         self.lb_coord = ttk.Label(grade, text="", foreground="#666")
-        self.lb_coord.grid(row=3, column=1, sticky="w", padx=8)
+        self.lb_coord.grid(row=4, column=1, sticky="w", padx=8)
 
-        ttk.Button(f, text="Buscar", command=self._busca).pack(anchor="w", pady=(12, 8))
 
         cols = ("marca", "freq", "desloc", "tom", "nome", "cidade", "aberta", "dist", "situacao")
         self.tv = ttk.Treeview(f, columns=cols, show="headings", selectmode="none", height=14)
+        self.tv.bind("<Double-1>", self._edita_nome)
         titulos = {"marca": "", "freq": "Frequência (MHz)", "desloc": "Deslocamento", "tom": "Tom",
                    "nome": "Nome", "cidade": "Cidade", "aberta": "Aberta", "dist": "Distância (km)",
                    "situacao": "Situação"}
@@ -105,9 +121,10 @@ class JanelaRepetidoras(tk.Toplevel):
 
         barra = ttk.Frame(f, padding=(0, 10, 0, 0))
         barra.pack(fill="x")
-        ttk.Button(barra, text="Marcar todas as prontas", command=self._marca_prontas).pack(side="left")
+        ttk.Button(barra, text="Selecionar todas", command=self._marca_prontas).pack(side="left")
         ttk.Button(barra, text="Desmarcar todas", command=self._desmarca_todas).pack(side="left", padx=(8, 0))
-        ttk.Button(barra, text="Adicionar selecionadas...", command=self._adiciona).pack(side="right")
+        ttk.Button(barra, text="Adicionar selecionadas...", command=self._adiciona).pack(side="left", padx=(8, 0))
+        ttk.Button(barra, text="Exportar PDF...", command=self._exporta_pdf).pack(side="left", padx=(8, 0))
         self.status = ttk.Label(f, text="Informe o token no menu Token da RepeaterBook e clique em Buscar repetidoras.")
         self.status.pack(anchor="w", pady=(8, 0))
         rodape = ttk.Frame(f)
@@ -130,9 +147,12 @@ class JanelaRepetidoras(tk.Toplevel):
         m = self.menu_token
         m.delete(0, "end")
         salvo = bool(self._token_salvo())
-        self.bt_token.config(text="Token salvo" if salvo else "Token da RepeaterBook: não informado")
+        m.add_command(label="Token salvo" if salvo else "Nenhum token informado", state="disabled")
+        m.add_separator()
         m.add_command(label="Colar token da área de transferência", command=self._cola_token)
         m.add_command(label="Como obter o token (passo a passo)...", command=self._instrucao_token)
+        m.add_command(label="Excluir token salvo", command=self._exclui_token,
+                      state="normal" if salvo else "disabled")
         m.add_separator()
         m.add_command(label="Entrar no painel API Apps", command=lambda: webbrowser.open(URL_LOGIN))
         m.add_command(label="Documentação da API", command=lambda: webbrowser.open(URL_DOC))
@@ -158,6 +178,17 @@ class JanelaRepetidoras(tk.Toplevel):
             janela.destroy()
         self._monta_menu_token()
         self.status.config(text="Token salvo. Clique em Buscar repetidoras.")
+
+    def _exclui_token(self):
+        if not self._token_salvo():
+            return
+        if not messagebox.askyesno("Excluir token",
+                                   "Excluir o token da RepeaterBook salvo neste programa?", parent=self):
+            return
+        self.app.cfg["repeaterbook_token"] = ""
+        self.app._salva_cfg()
+        self._monta_menu_token()
+        self.status.config(text="Token excluído. Informe um novo token para buscar repetidoras.")
 
     def _instrucao_token(self):
         """Explica o cadastro e a geração do token, com os links, e cola o token da área de transferência."""
@@ -252,7 +283,7 @@ class JanelaRepetidoras(tk.Toplevel):
         self.status.config(text="Localização obtida do Windows e salva como ponto de referência.")
 
     def _mapa(self):
-        """Abre o ponto de referência num mapa no navegador (OpenStreetMap)."""
+        """Abre o ponto de referência no navegador, no mapa escolhido em Preferências (Google Maps por padrão)."""
         try:
             lat, lon = self._ponto()
         except ValueError as e:
@@ -261,12 +292,51 @@ class JanelaRepetidoras(tk.Toplevel):
         if lat is None:
             messagebox.showinfo("Buscar repetidoras", "Informe a latitude e a longitude do ponto.", parent=self)
             return
-        webbrowser.open(f"https://www.openstreetmap.org/?mlat={lat}&mlon={lon}#map=13/{lat}/{lon}")
+        if self.app.cfg.get("mapa_padrao", "google") == "osm":
+            url = f"https://www.openstreetmap.org/?mlat={lat}&mlon={lon}#map=13/{lat}/{lon}"
+        else:
+            url = f"https://www.google.com/maps?q={lat},{lon}&z=13"
+        webbrowser.open(url)
 
     def _mostra_ponto(self, lat, lon):
         self.lat.set(f"{lat:.4f}".replace(".", ","))
         self.lon.set(f"{lon:.4f}".replace(".", ","))
         self._salva_ponto(lat, lon)
+        self._busca_cidade(lat, lon)
+
+    def _coords_digitadas(self, _=None):
+        try:
+            lat = float(self.lat.get().strip().replace(",", "."))
+            lon = float(self.lon.get().strip().replace(",", "."))
+        except ValueError:
+            return
+        salvo = self.app.cfg.get("ponto_referencia") or {}
+        if (salvo.get("lat"), salvo.get("lon")) != (lat, lon):
+            self._salva_ponto(lat, lon)
+            self._busca_cidade(lat, lon)
+
+    def _busca_cidade(self, lat, lon):
+        """Mostra a cidade do ponto embaixo das coordenadas, sem travar a janela."""
+        self.lb_cidade.config(text="Procurando a cidade...")
+        import threading
+
+        def trabalho():
+            nome = rep.cidade_do_ponto(lat, lon)
+
+            def aplica():
+                try:
+                    salvo = self.app.cfg.get("ponto_referencia") or {}
+                    if nome and (salvo.get("lat"), salvo.get("lon")) == (lat, lon):
+                        salvo["cidade"] = nome
+                        self.app._salva_cfg()
+                    self.lb_cidade.config(text=nome or "Cidade não encontrada (verifique a internet).")
+                except tk.TclError:
+                    pass
+            try:
+                self.after(0, aplica)
+            except tk.TclError:
+                pass
+        threading.Thread(target=trabalho, daemon=True).start()
 
     def _salva_ponto(self, lat, lon):
         self.app.cfg["ponto_referencia"] = {"lat": lat, "lon": lon}
@@ -295,7 +365,12 @@ class JanelaRepetidoras(tk.Toplevel):
         except ValueError:
             raise ValueError("O raio deve ser um número, em quilômetros.")
 
-    def _busca(self):
+    def _aplica(self, salvar=False):
+        """Refaz o filtro com o que está na tela. Enquanto o usuário digita, valores incompletos
+        não mostram erro: o filtro só volta a valer quando o campo fica completo."""
+        self._busca(silencioso=True, salvar=salvar)
+
+    def _busca(self, silencioso=False, salvar=False):
         if not self.regs:
             return
         try:
@@ -303,11 +378,12 @@ class JanelaRepetidoras(tk.Toplevel):
             ponto = ponto if ponto[0] is not None else None
             km = self._raio() if ponto else None
         except ValueError as e:
-            messagebox.showerror("Buscar repetidoras", str(e), parent=self)
+            if not silencioso:
+                messagebox.showerror("Buscar repetidoras", str(e), parent=self)
             return
         if ponto and not self.tem_coord:
             ponto, km = None, None
-        if ponto:
+        if ponto and salvar:
             self._salva_ponto(*ponto)
         achados = rep.filtra(self.regs, faixas=self._faixas(), so_analogicas=self.so_an.get(),
                              texto="", ponto=ponto, km=km, so_abertas=self.so_abertas.get())
@@ -319,6 +395,7 @@ class JanelaRepetidoras(tk.Toplevel):
                 canal, motivo = rep.para_memoria_icom(r, self.radio) if self.radio else (None, "abra o rádio")
             else:
                 canal, motivo = rep.para_canal(r)
+            canal = self._com_nome_editado(r, canal)
             if canal is None:
                 situacao, tag = f"Não usada: {motivo}", "nao"
             else:
@@ -330,12 +407,89 @@ class JanelaRepetidoras(tk.Toplevel):
                 tom = f"D{r['dtcs']} {r['dtcs_pol']}"
             desloc = f"{r['offset_mhz']:.3f}" if r["duplex"] in ("+", "-") else ""
             self.tv.insert("", "end", iid=str(i), tags=(tag,), values=(
-                "☐", f"{r['freq_mhz']:.4f}", (r["duplex"] + " " + desloc).strip(), tom, r["nome"] or r["comentario"],
+                "☐", f"{r['freq_mhz']:.4f}", (r["duplex"] + " " + desloc).strip(), tom, self._nome_mostrado(r, canal),
                 r["cidade"], "sim" if r["aberta"] else "não",
                 f"{dist:.1f}" if dist is not None else "", situacao))
         self._marca_prontas()
         self.status.config(text=f"{len(achados)} repetidoras encontradas, {prontas} prontas para adicionar."
                                 + self._resumo_filtros())
+
+    # ------------------------------------------------------------ nome antes de importar
+    def _chave(self, r):
+        return (round(r["freq_mhz"], 4), r["nome"], r["comentario"])
+
+    def _nome_mostrado(self, r, canal):
+        if self._chave(r) in self.nomes_editados:
+            return self.nomes_editados[self._chave(r)]
+        return r["nome"] or r["comentario"]
+
+    def _com_nome_editado(self, r, canal):
+        """Aplica ao canal (ou aos campos do Icom) o nome que a pessoa digitou para esta repetidora."""
+        novo = self.nomes_editados.get(self._chave(r))
+        if canal is None or novo is None:
+            return canal
+        if self.icom:
+            canal["name"] = novo
+        else:
+            canal.nome = novo
+        return canal
+
+    def _edita_nome(self, e):
+        """Duplo clique no nome: troca o nome que será gravado. Vale para as próximas buscas também."""
+        if self.tv.identify_region(e.x, e.y) != "cell" or self.tv.identify_column(e.x) != "#5":
+            return
+        iid = self.tv.identify_row(e.y)
+        if not iid:
+            return
+        r, _dist, canal, _sit = self.resultado[int(iid)]
+        if canal is None:
+            return
+        import icom2730 as ic
+        if self.icom:
+            limite, atual = ic.TAM_NOME, canal.get("name", "")
+        else:
+            limite, atual = (self.prog.perfil.nome_max if self.prog else 12), canal.nome
+        novo = simpledialog.askstring("Nome no destino",
+                                      f"Nome que será gravado no rádio (até {limite} caracteres):",
+                                      initialvalue=atual, parent=self)
+        if novo is None:
+            return
+        novo = novo.strip().upper() if self.icom else novo.strip()
+        if self.icom and self.radio is not None:
+            validos = self.radio.get_features().valid_characters
+            novo = "".join(c for c in novo if c in validos)
+        novo = novo[:limite]
+        if not novo:
+            return
+        self.nomes_editados[self._chave(r)] = novo
+        self._com_nome_editado(r, canal)
+        self.tv.set(iid, "nome", novo)
+        self.status.config(text="Nome alterado. Ele será gravado ao adicionar a repetidora.")
+
+    def _exporta_pdf(self):
+        """Relatório em PDF das repetidoras mostradas na lista (todas, marcadas ou não)."""
+        filhos = self.tv.get_children()
+        if not filhos:
+            messagebox.showinfo("Exportar PDF", "Faça uma busca antes de exportar.", parent=self)
+            return
+        cols = ("freq", "desloc", "tom", "nome", "cidade", "aberta", "dist", "situacao")
+        titulos = ["Frequência (MHz)", "Deslocamento", "Tom", "Nome", "Cidade", "Aberta", "Distância (km)", "Situação"]
+        linhas = [list(self.tv.item(iid, "values"))[1:] for iid in filhos]
+        base = time.strftime("repetidoras_%Y%m%d_%H%M")
+        caminho = filedialog.asksaveasfilename(
+            title="Exportar repetidoras", defaultextension=".pdf", filetypes=[("PDF", "*.pdf")],
+            initialdir=self.app.cfg.get("pasta_exportar") or os.path.expanduser("~"), initialfile=f"{base}.pdf",
+            parent=self)
+        if not caminho:
+            return
+        self.app.cfg["pasta_exportar"] = os.path.dirname(caminho)
+        sub = f"{len(linhas)} repetidoras  ·  exportado em {time.strftime('%d/%m/%Y %H:%M')}"
+        try:
+            exportar.grava_pdf(caminho, "Repetidoras encontradas", sub, titulos, linhas)
+        except Exception as e:
+            messagebox.showerror("Exportar PDF", f"Não foi possível gravar o PDF:\n{e}", parent=self)
+            return
+        messagebox.showinfo("Exportar PDF", "PDF gravado.", parent=self)
 
     def _resumo_filtros(self):
         """Quantas repetidoras restaram em cada filtro, para achar onde a lista esvazia."""

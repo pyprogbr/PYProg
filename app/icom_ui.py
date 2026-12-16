@@ -13,6 +13,11 @@ from chirp import settings as cs
 
 import arrastar
 import configuracao_radio as cr
+import conversao as cv
+import conversao_icom as ci
+import conversao_ui as cu
+import programacao as pg
+import retencao_backups as rb
 import exportar
 import icom2730
 import organiza as org
@@ -262,19 +267,37 @@ class AbaIcom:
         self._estados = {}
 
         barra = tema.barra_comandos(pai)
-        self.bt_ler = tema.botao(barra, "Ler rádio", self.ler, "download", "TButton")
+        self.bt_ler = tema.botao(barra, "", self.ler, "ler-radio-cor", "Icone.TButton", tam=tema.tam_icone() + 6)
         self.bt_ler.pack(side="left", padx=(0, 8))
-        self.bt_gravar = tema.botao(barra, "Gravar no rádio", self.gravar, "upload", "Gravar.TButton")
-        self.bt_gravar.pack(side="left", padx=(0, 20))
-        app.botoes_ocupado += [self.bt_ler, self.bt_gravar]
-        self.mb_arquivo = ttk.Menubutton(barra, text="Arquivo", width=9)
+        self.bt_gravar = tema.botao(barra, "", self.gravar, "gravar-radio-cor", "Icone.TButton", tam=tema.tam_icone() + 6)
+        self.bt_gravar.pack(side="left", padx=(0, 8))
+        # Só ícone, com dica ao passar o mouse (mesmo ícone do item do menu Arquivo)
+        self.bt_importar = tema.botao(barra, "", self.importar_outro_radio, "importar-radio-cor", tam=tema.tam_icone() + 6)
+        self.bt_importar.pack(side="left", padx=(0, 20))
+        tema.dica_ao_parar(self.bt_importar, "Importar canais de outro rádio")
+        tema.dica_ao_parar(self.bt_ler, "Ler rádio")
+        tema.dica_ao_parar(self.bt_gravar, "Gravar no rádio")
+        app.botoes_ocupado += [self.bt_ler, self.bt_gravar, self.bt_importar]
+        self.mb_arquivo = ttk.Menubutton(barra)
+        self._img_arquivo = tema.icone("folder-open", tema.tam_icone(), tema.C["secundario_texto"])
+        self.mb_arquivo.configure(image=self._img_arquivo)
+        tema.dica_ao_parar(self.mb_arquivo, "Arquivo")
         self.menu_arquivo = tema.MenuDesenhado(app.raiz)
         self._monta_menu_arquivo()
         self.menu_arquivo.anexa(self.mb_arquivo)
         self.mb_arquivo.pack(side="left")
         app.botoes_ocupado.append(self.mb_arquivo)
         app.botoes_ocupado += tema.botoes_historico(barra, self.desfazer, self.refazer)
-        self.info = tema.LinhaArquivo(pai)
+        self.bt_repetidoras = tema.botao(barra, "", self.app.buscar_repetidoras_janela, "radio-tower", "Icone.TButton")
+        self.bt_repetidoras.pack(side="left", padx=(16, 0))
+        tema.dica_ao_parar(self.bt_repetidoras, "Buscar repetidoras")
+        self.bt_menos = tema.botao(barra, "", lambda: self.app.muda_letra(-1), "a-arrow-down", "Icone.TButton", tam=tema.tam_icone() + 4)
+        self.bt_menos.pack(side="left", padx=(12, 0))
+        tema.dica_ao_parar(self.bt_menos, "Diminuir a letra")
+        self.bt_mais = tema.botao(barra, "", lambda: self.app.muda_letra(1), "a-arrow-up", "Icone.TButton", tam=tema.tam_icone() + 4)
+        self.bt_mais.pack(side="left", padx=(4, 0))
+        tema.dica_ao_parar(self.bt_mais, "Aumentar a letra")
+        self.info = tema.LinhaArquivo(pai, embaixo=True)
         self.caminho = ""
 
         self.nb = ttk.Notebook(pai, style="Semabas.TNotebook")
@@ -293,7 +316,10 @@ class AbaIcom:
         m = self.menu_arquivo
         m.limpa()
         m.add_command(label=f"Abrir arquivo {ic.EXTENSAO}...", command=self.abrir)
+        m.add_command(label="Fechar arquivo", command=self.fechar)
         m.add_command(label=f"Salvar como {ic.EXTENSAO}...", command=self.salvar)
+        m.add_separator()
+        m.add_command(label="Importar canais de outro rádio...", command=self.importar_outro_radio)
         m.add_separator()
         m.add_command(label="Exportar a lista de canais (PDF ou CSV)...", command=self.exportar)
         m.add_separator()
@@ -379,7 +405,8 @@ class AbaIcom:
                             and not self.busca.get().strip())
         self.menu_canal = tema.MenuDesenhado(self.app.raiz)
         for rot, fn in [("Editar...", self.editar), ("Copiar", self.copiar), ("Recortar", self.recortar),
-                        ("Colar", self.colar), (None, None), ("Apagar", self.apagar)]:
+                        ("Colar e sobrescrever", self.colar), ("Colar e inserir", self.colar_deslocando),
+                        (None, None), ("Apagar", self.apagar)]:
             if rot is None:
                 self.menu_canal.add_separator()
             else:
@@ -475,6 +502,51 @@ class AbaIcom:
             return
         EditorCanalIcom(self, sel[0])
 
+    def importar_outro_radio(self):
+        """Importa canais de um backup (.img) de outro rádio para o IC-2730A, convertidos às regras
+        do Icom. A conferência é a mesma da importação para os rádios Baofeng. Nada é gravado no rádio."""
+        if not self._exige():
+            return
+        caminho = filedialog.askopenfilename(
+            title="Escolher o arquivo do outro rádio", initialdir=self.app.pasta_backup(),
+            filetypes=[("Programação do rádio (.img)", "*.img"), ("Todos", "*.*")])
+        if not caminho:
+            return
+        try:
+            chave_origem, dados, _meta = cr.abre_img(caminho)
+            origem_canais = pg.Programacao(dados, chave_origem).canais
+        except Exception as e:
+            messagebox.showerror("Importar canais", str(e), parent=self.app.raiz)
+            return
+        perfil = ci.PerfilIcom(self.radio, ic)
+        linhas = cv.converte(origem_canais, perfil)
+        if not linhas:
+            messagebox.showinfo("Importar canais", "Não há canais em uso no arquivo escolhido.", parent=self.app.raiz)
+            return
+        lo, hi = self.radio.get_features().memory_bounds
+        ocupados = {n for n in range(lo, hi + 1) if not self.radio.get_memory(n).empty}
+        cu.JanelaRevisao(self.app, linhas, perfil, ao_importar=self._importa_de_outro,
+                         origem_nome=os.path.basename(caminho), ocupados_atuais=ocupados)
+
+    def _importa_de_outro(self, canais, manter=False):
+        """Grava os canais convertidos nas memórias do rádio aberto. Não grava no rádio."""
+        if manter:
+            pergunta = f"Acrescentar os {len(canais)} canais convertidos aos canais atuais? " \
+                       "Os canais que já estão no rádio não serão alterados."
+        else:
+            pergunta = f"Substituir todos os canais atuais pelos {len(canais)} canais convertidos?"
+        if not messagebox.askyesno("Importar canais", pergunta, parent=self.app.raiz):
+            return False
+        try:
+            n = ci.grava(self.radio, canais, ic, limpar=not manter)
+        except ic.ErroIcom as e:
+            messagebox.showerror("Importar canais", str(e), parent=self.app.raiz)
+            return False
+        self._registra_edicao()
+        self._atualiza_tudo()
+        self.app.status.config(text=f"{n} canais importados. Confira e use Gravar no rádio.")
+        return True
+
     def apagar(self):
         if not self._exige():
             return
@@ -519,6 +591,36 @@ class AbaIcom:
             self.radio.set_memory(novo)
             ic.define_banco(self.radio, novo.number, banco)
         self.alterado()
+
+    def colar_deslocando(self):
+        """Insere os canais copiados a partir do selecionado e empurra os seguintes para baixo.
+        Se algum canal ocupado sair pelo fim da memória, não faz nada."""
+        if self.app.ocupado or not self.radio or not self.copia:
+            return
+        sel = self._selecionados()
+        if not sel:
+            return
+        k = len(self.copia)
+        total = ic.TOTAL_CANAIS
+        inicio = min(sel)
+        if inicio + k > total:
+            messagebox.showinfo("Canais", "Os canais copiados não cabem a partir do canal selecionado.")
+            return
+        nova = list(range(total))
+        nova = nova[:inicio] + [None] * k + nova[inicio:]
+        saem = [n for n in nova[total:] if n is not None and not self.radio.get_memory(n).empty]
+        if saem:
+            messagebox.showwarning("Canais", f"Os canais {saem[0]} a {saem[-1]} sairiam da memória. Apague "
+                                             "esses canais antes de inserir.")
+            return
+        ic.aplica_ordem(self.radio, nova[:total])
+        for i, (m, banco) in enumerate(self.copia):
+            novo = m.dupe()
+            novo.number = inicio + i
+            self.radio.set_memory(novo)
+            ic.define_banco(self.radio, novo.number, banco)
+        self.alterado()
+        self.app.status.config(text=f"{k} canal(is) inserido(s) a partir do {inicio:03d}; os seguintes foram deslocados.")
 
     def _soltou(self, sel, alvo, depois):
         nums = [int(i) for i in sel]
@@ -614,6 +716,8 @@ class AbaIcom:
         except Exception as e:
             ttk.Label(self.f_ajustes, text=f"Não foi possível ler os ajustes: {e}").pack(padx=10, pady=10)
             return
+        ttk.Label(self.f_ajustes, text="Alguns nomes de ajustes ainda estão em inglês.",
+                  style="Suave.TLabel").pack(anchor="w", padx=8, pady=(6, 0))
         tela = tk.Canvas(self.f_ajustes, highlightthickness=0, bg=tema.C["fundo"])
         rol = ttk.Scrollbar(self.f_ajustes, orient="vertical", command=tela.yview)
         area = ttk.Frame(tela)
@@ -629,13 +733,42 @@ class AbaIcom:
                                         tela.bind_all("<Button-5>", roda)))
         tela.bind("<Leave>", lambda e: (tela.unbind_all("<MouseWheel>"), tela.unbind_all("<Button-4>"),
                                         tela.unbind_all("<Button-5>")))
-        ttk.Label(area, text="Alguns nomes de ajustes ainda estão em inglês.",
-                  style="Suave.TLabel").grid(row=0, column=0, columnspan=2, sticky="w", padx=8, pady=(6, 0))
-        for i, grupo in enumerate(self.ajustes):
-            lf = ttk.LabelFrame(area, text=GRUPOS.get(grupo.get_name(), grupo.get_shortname()), padding=8)
-            lf.grid(row=1 + i // 2, column=i % 2, sticky="nsew", padx=8, pady=6)
-            for r, el in enumerate(self._itens(grupo)):
-                self._widget_ajuste(lf, r, el)
+        self._tela_ajustes, self._area_ajustes = tela, area
+        self._secoes_ajustes = {}
+        self._arvore_ajustes = []
+        for gi, grupo in enumerate(self.ajustes):
+            sid = f"g:{gi}"
+            rot = GRUPOS.get(grupo.get_name(), grupo.get_shortname())
+            self._secoes_ajustes[sid] = (rot, list(self._itens(grupo)))
+            self._arvore_ajustes.append((sid, rot, []))
+        self.mostra_secao_ajustes(self._arvore_ajustes[0][0] if self._arvore_ajustes else "")
+        self._avisa_secoes()
+
+    def _avisa_secoes(self):
+        getattr(self, "ao_mudar_ajustes", lambda: None)()
+
+    def secoes_ajustes(self):
+        """Seções de ajustes para o menu lateral: [(sid, rótulo, filhos)]."""
+        return getattr(self, "_arvore_ajustes", [])
+
+    def secao_ajustes_atual(self):
+        return getattr(self, "_sid_ajustes", "")
+
+    def mostra_secao_ajustes(self, sid):
+        mapa = getattr(self, "_secoes_ajustes", {})
+        if sid not in mapa:
+            return
+        area = self._area_ajustes
+        for w in area.winfo_children():
+            w.destroy()
+        self._vars_ajuste = []
+        self._sid_ajustes = sid
+        rot, itens = mapa[sid]
+        lf = ttk.LabelFrame(area, text=rot, padding=8)
+        lf.grid(row=0, column=0, sticky="ew", padx=8, pady=6)
+        for r, el in enumerate(itens):
+            self._widget_ajuste(lf, r, el)
+        self._tela_ajustes.yview_moveto(0)
 
     def _itens(self, grupo):
         for el in grupo:
@@ -753,6 +886,21 @@ class AbaIcom:
         return (not self.modificado or messagebox.askyesno(
             "Programação", "Há alterações não gravadas na programação atual. Descartar?"))
 
+    def fechar(self):
+        """Fecha a programação aberta, sem gravar. Pede confirmação se houver alterações."""
+        if not self.radio:
+            return
+        if not self._confirma_descartar():
+            return
+        self.radio = None
+        self.origem = ""
+        self.caminho = ""
+        self.modificado = False
+        self.base_gravacao = None
+        self.historico, self.pos_historico = [], -1
+        self.salvo_estado = None
+        self._atualiza_tudo()
+
     def arquivo_rascunho(self):
         return os.path.join(self.app.pasta_rascunhos(), f"Rascunho_programacao_{ic.CHAVE}{ic.EXTENSAO}")
 
@@ -786,6 +934,7 @@ class AbaIcom:
             r = ic.le(porta, progresso=self.app.progresso, cabecalho=cab)
             destino = self._nome_backup("Config")
             ic.salva_arquivo(r, destino)
+            rb.poda(self.app.pasta_backup(), "Config_", ic.CHAVE)
             res.update(radio=r, arq=destino)
 
         def fim():
@@ -814,6 +963,7 @@ class AbaIcom:
             def salva_copia(atual):
                 destino = self._nome_backup("Antes_gravar")
                 ic.salva_arquivo(atual, destino)
+                rb.poda(self.app.pasta_backup(), "Antes_gravar_", ic.CHAVE)
                 res["bkp"] = destino
             if com_backup:
                 ic.le_e_grava(porta, radio, progresso=self.app.progresso, apos_leitura=salva_copia,

@@ -15,6 +15,7 @@ from __future__ import annotations
 import io
 import json
 import os
+import shutil
 import struct
 import sys
 import time
@@ -25,7 +26,7 @@ from arquivos import grava_atomico, assinatura
 from array import array
 from dataclasses import dataclass, field
 
-VERSAO = "1.0.2 (beta)"
+VERSAO = "1.0.3 (beta)"
 
 # ---------------------------------------------------------------------------
 # Modelos
@@ -179,6 +180,27 @@ MODELOS = {
 # O pacote base (.vpa) não é distribuído
 # com o PYProg. O usuário indica o arquivo uma vez; uma cópia fica na pasta de configuração.
 PASTA_FABRICA_USUARIO = None     # definida pelo programa ao abrir
+
+PASTA_USUARIO = "PYProg"                 # pasta dos dados do usuário, em %APPDATA%
+PASTA_USUARIO_ANTIGA = "EditorVozesBaofeng"   # nome usado até a versão 1.0.2
+
+
+def pasta_usuario():
+    """Pasta dos dados do usuário (backups, rascunhos, cache de vozes e preferências).
+
+    Na primeira abertura, copia os dados da pasta antiga para a nova. A pasta antiga não é
+    alterada nem apagada. Se a cópia falhar, a nova fica vazia e a antiga continua intacta.
+    """
+    base = os.environ.get("APPDATA") or os.path.expanduser("~/.config")
+    nova = os.path.join(base, PASTA_USUARIO)
+    antiga = os.path.join(base, PASTA_USUARIO_ANTIGA)
+    if not os.path.isdir(nova) and os.path.isdir(antiga):
+        try:
+            shutil.copytree(antiga, nova)
+        except OSError:
+            shutil.rmtree(nova, ignore_errors=True)
+    os.makedirs(nova, exist_ok=True)
+    return nova
 
 
 def caminho_fabrica(chave):
@@ -594,8 +616,7 @@ def obtem_voz(texto: str, voz=VOZ_PADRAO, velocidade=1.0) -> tuple[bytes, bool]:
 
 
 def gera_voz_ptbr(texto: str, voz=VOZ_PADRAO, velocidade=1.0, volume=1.0) -> bytes:
-    base = os.environ.get("APPDATA") or os.path.expanduser("~/.config")
-    pasta = os.path.join(base, "EditorVozesBaofeng", "CacheVozes")
+    pasta = os.path.join(pasta_usuario(), "CacheVozes")
     chave = assinatura("codec-2.7", texto.strip(), voz, velocidade, volume)
     caminho = os.path.join(pasta, chave + ".vox")
     try:

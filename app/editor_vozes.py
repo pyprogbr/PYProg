@@ -92,10 +92,7 @@ COR_PERSONALIZADA = tema.C["ok"]
 
 
 def pasta_config():
-    base = os.environ.get("APPDATA") or os.path.expanduser("~/.config")
-    p = os.path.join(base, "EditorVozesBaofeng")
-    os.makedirs(p, exist_ok=True)
-    return p
+    return vc.pasta_usuario()
 
 
 ARQ_INDICATIVO = "indicativo.txt"
@@ -368,6 +365,8 @@ class App:
         self.fr_dmr = ttk.Frame(self.pg_prog)
         self.programacao = programacao_ui.AbaProgramacao(self, self.fr_baofeng)
         self.icom = icom_ui.AbaIcom(self, self.fr_icom)
+        self.programacao.ao_mudar_ajustes = self._atualiza_lateral
+        self.icom.ao_mudar_ajustes = self._atualiza_lateral
         self.dmr = dmr_ui.AbaDMR(self, self.fr_dmr)
         self.imagem = imagem_ui.AbaImagem(self, self.pg_img)
         for caderno in (self.principal, self.programacao.nb, self.icom.nb, self.dmr.nb):
@@ -578,9 +577,17 @@ class App:
         """Seções do menu lateral conforme o modelo: as da programação e, se o rádio tiver, vozes e imagem."""
         if not hasattr(self, "lateral") or not hasattr(self, "imagem"):
             return
-        nb = self._aba_ativa().nb
-        prog = [(("prog", str(t)), nb.tab(t, "text"), ICONES_SECAO.get(nb.tab(t, "text"), "sliders-horizontal"))
-                for t in nb.tabs() if nb.tab(t, "state") != "hidden"]
+        pagina = self._aba_ativa()
+        nb = pagina.nb
+        prog = []
+        for t in nb.tabs():
+            if nb.tab(t, "state") == "hidden":
+                continue
+            texto = nb.tab(t, "text")
+            filhos = []
+            if texto == "Ajustes do rádio" and hasattr(pagina, "secoes_ajustes"):
+                filhos = [self._no_secao(str(t), no) for no in pagina.secoes_ajustes()]
+            prog.append((("prog", str(t), ""), texto, ICONES_SECAO.get(texto, "sliders-horizontal"), filhos))
         recursos = []
         if self.principal.tab(self.pg_vozes, "state") != "hidden":
             recursos.append((("vozes", ""), "Vozes", "audio-lines"))
@@ -589,11 +596,19 @@ class App:
         self.lateral.define([("Programação", prog), ("Recursos", recursos)])
         self._sincroniza_lateral()
 
+    def _no_secao(self, aba, no):
+        """Item do menu lateral para uma seção de ajustes: (chave, rótulo, filhos)."""
+        sid, rotulo, filhos = no
+        return (("prog", aba, sid), rotulo, [self._no_secao(aba, f) for f in filhos])
+
     def _escolhe_secao(self, chave):
-        tipo, aba = chave
+        tipo, aba, sub = (tuple(chave) + ("", ""))[:3]
         if tipo == "prog":
             self.principal.select(self.pg_prog)
-            self._aba_ativa().nb.select(aba)
+            pagina = self._aba_ativa()
+            pagina.nb.select(aba)
+            if sub and hasattr(pagina, "mostra_secao_ajustes"):
+                pagina.mostra_secao_ajustes(sub)
         else:
             self.principal.select(self.pg_vozes if tipo == "vozes" else self.pg_img)
         self._sincroniza_lateral()
@@ -608,7 +623,11 @@ class App:
         elif atual == str(self.pg_img):
             self.lateral.seleciona(("imagem", ""))
         else:
-            self.lateral.seleciona(("prog", str(self._aba_ativa().nb.select())))
+            pagina = self._aba_ativa()
+            aba = str(pagina.nb.select())
+            sub = pagina.secao_ajustes_atual() if (hasattr(pagina, "secao_ajustes_atual")
+                                                    and aba == str(getattr(pagina, "f_ajustes", ""))) else ""
+            self.lateral.seleciona(("prog", aba, sub))
 
     def _menu_recolhido(self, recolhido):
         self.cfg["menu_recolhido"] = bool(recolhido)
@@ -725,7 +744,7 @@ class App:
                      "mais; sem o backup, desfazer uma gravação errada depende de uma leitura feita antes."),
                     ("controle_faixas", "Controlar as faixas de TX",
                      "Canais que transmitem fora das faixas liberadas aparecem em vermelho e podem ser bloqueados "
-                     "(botão \"Bloqueio de TX...\" na programação dos rádios Baofeng).")]),
+                     "(botão com ícone de rádio barrado, na programação dos rádios Baofeng).")]),
                  ("Atualizações", [
                     ("verificar_atualizacoes", "Procurar atualizações ao abrir o programa",
                      "Consulta o GitHub sempre que o PYProg é aberto e abre uma janela quando há versão nova.")])]
@@ -735,12 +754,19 @@ class App:
                 ttk.Checkbutton(f, text=rot, variable=v[chave]).pack(anchor="w", padx=(10, 0), pady=(4, 0))
                 ttk.Label(f, text=exp, style="Suave.TLabel", wraplength=520, justify="left").pack(
                     anchor="w", padx=(34, 0))
+        ttk.Label(f, text="Mapa das repetidoras", font=self.fonte_negrito).pack(anchor="w", pady=(12, 2))
+        mapa_osm = tk.BooleanVar(value=self.cfg.get("mapa_padrao", "google") == "osm")
+        ttk.Checkbutton(f, text="Usar OpenStreetMap em vez do Google Maps", variable=mapa_osm).pack(
+            anchor="w", padx=(10, 0), pady=(4, 0))
+        ttk.Label(f, text="Mapa aberto pelo botão \"Ver ponto no mapa\", no navegador. Desmarcado, abre o Google Maps.",
+                  style="Suave.TLabel", wraplength=520, justify="left").pack(anchor="w", padx=(34, 0))
         bt = ttk.Frame(f)
         bt.pack(fill="x", pady=(18, 0))
 
         def ok():
             for chave, var in v.items():
                 self.cfg[chave] = bool(var.get())
+            self.cfg["mapa_padrao"] = "osm" if mapa_osm.get() else "google"
             self._salva_cfg()
             j.destroy()
             self.programacao.aplica_controle()

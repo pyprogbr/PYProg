@@ -13,9 +13,11 @@ import ajustes_uv5r as aj5
 import arrastar
 import configuracao_radio as cr
 import conversao as cv
+import retencao_backups as rb
 import organiza as org
 import repetidoras_ui as ru
 import conversao_ui as cu
+import conversao_icom as ci
 from chirp import settings as cs
 import exportar
 import programacao as pg
@@ -210,12 +212,21 @@ class AbaProgramacao:
 
         barra = tema.barra_comandos(pai)
         # Só as duas ações principais têm cor; ícone e rótulo distinguem leitura de gravação
-        self.bt_ler = tema.botao(barra, "Ler rádio", self.ler, "download", "TButton")
+        self.bt_ler = tema.botao(barra, "", self.ler, "ler-radio-cor", "Icone.TButton", tam=tema.tam_icone() + 6)
         self.bt_ler.pack(side="left", padx=(0, 8))
-        self.bt_gravar = tema.botao(barra, "Gravar no rádio", self.gravar, "upload", "Gravar.TButton")
-        self.bt_gravar.pack(side="left", padx=(0, 20))
-        app.botoes_ocupado += [self.bt_ler, self.bt_gravar]
-        self.mb_arquivo = ttk.Menubutton(barra, text="Arquivo", width=9)
+        self.bt_gravar = tema.botao(barra, "", self.gravar, "gravar-radio-cor", "Icone.TButton", tam=tema.tam_icone() + 6)
+        self.bt_gravar.pack(side="left", padx=(0, 8))
+        # Só ícone, com dica ao passar o mouse (mesmo ícone do item do menu Arquivo)
+        self.bt_importar = tema.botao(barra, "", self.importar_outro_radio, "importar-radio-cor", tam=tema.tam_icone() + 6)
+        self.bt_importar.pack(side="left", padx=(0, 20))
+        tema.dica_ao_parar(self.bt_importar, "Importar canais de outro rádio")
+        tema.dica_ao_parar(self.bt_ler, "Ler rádio")
+        tema.dica_ao_parar(self.bt_gravar, "Gravar no rádio")
+        app.botoes_ocupado += [self.bt_ler, self.bt_gravar, self.bt_importar]
+        self.mb_arquivo = ttk.Menubutton(barra)
+        self._img_arquivo = tema.icone("folder-open", tema.tam_icone(), tema.C["secundario_texto"])
+        self.mb_arquivo.configure(image=self._img_arquivo)
+        tema.dica_ao_parar(self.mb_arquivo, "Arquivo")
         menu = tema.MenuDesenhado(app.raiz)
         menu.add_command(label="Salvar arquivo (.img)...", command=self.salvar)
         menu.add_command(label="Abrir arquivo (.img)...", command=self.abrir)
@@ -229,10 +240,20 @@ class AbaProgramacao:
         self.mb_arquivo.pack(side="left")
         app.botoes_ocupado.append(self.mb_arquivo)
         app.botoes_ocupado += tema.botoes_historico(barra, self.desfazer, self.refazer)
-        self.bt_bloqueio = ttk.Button(barra, text="Bloqueio de TX...", command=self.janela_bloqueio)
+        self.bt_repetidoras = tema.botao(barra, "", self.app.buscar_repetidoras_janela, "radio-tower", "Icone.TButton")
+        self.bt_repetidoras.pack(side="left", padx=(16, 0))
+        tema.dica_ao_parar(self.bt_repetidoras, "Buscar repetidoras")
+        self.bt_menos = tema.botao(barra, "", lambda: self.app.muda_letra(-1), "a-arrow-down", "Icone.TButton", tam=tema.tam_icone() + 4)
+        self.bt_menos.pack(side="left", padx=(12, 0))
+        tema.dica_ao_parar(self.bt_menos, "Diminuir a letra")
+        self.bt_mais = tema.botao(barra, "", lambda: self.app.muda_letra(1), "a-arrow-up", "Icone.TButton", tam=tema.tam_icone() + 4)
+        self.bt_mais.pack(side="left", padx=(4, 0))
+        tema.dica_ao_parar(self.bt_mais, "Aumentar a letra")
+        self.bt_bloqueio = tema.botao(barra, "", self.janela_bloqueio, "bloqueio-tx-cor", "Icone.TButton")
+        tema.dica_ao_parar(self.bt_bloqueio, "Bloqueio de TX: faixas liberadas e canais fora delas")
         if self.controle():
             self.bt_bloqueio.pack(side="right")
-        self.info = tema.LinhaArquivo(pai)
+        self.info = tema.LinhaArquivo(pai, embaixo=True)
         self.caminho = ""
 
         self.nb = ttk.Notebook(pai, style="Semabas.TNotebook")
@@ -310,7 +331,7 @@ class AbaProgramacao:
         # Menu do botão direito (Button-2 no macOS)
         self.menu_canal = tema.MenuDesenhado(self.app.raiz)
         for rot, fn in [("Editar...", self.editar), ("Copiar", self.copiar), ("Recortar", self.recortar),
-                        ("Colar", self.colar), (None, None),
+                        ("Colar e sobrescrever", self.colar), ("Colar e inserir", self.colar_deslocando), (None, None),
                         ("Bloquear TX", lambda: self.tx_selecionados(False)),
                         ("Liberar TX", lambda: self.tx_selecionados(True)), (None, None), ("Apagar", self.apagar)]:
             if rot is None:
@@ -433,34 +454,55 @@ class AbaProgramacao:
         caminho = filedialog.askopenfilename(
             title="Escolher o arquivo do outro rádio",
             initialdir=self.app.pasta_backup(),
-            filetypes=[("Programação do rádio (.img)", "*.img"), ("Todos", "*.*")])
+            filetypes=[("Programação do rádio (.img)", "*.img"), ("Arquivo do IC-2730A (.icf)", "*.icf"),
+                       ("Todos", "*.*")])
         if not caminho:
             return
+        avisos = {}
         try:
-            chave_origem, dados, _meta = cr.abre_img(caminho)
-            if chave_origem not in ORIGENS_CONVERSAO:
-                raise ValueError("Esse arquivo não é de um modelo que o PYProg converte para este rádio.")
-            origem = pg.Programacao(dados, chave_origem)
+            if caminho.lower().endswith(".icf"):
+                origem_canais, avisos = ci.canais_do_icf(caminho)
+            else:
+                chave_origem, dados, _meta = cr.abre_img(caminho)
+                if chave_origem not in ORIGENS_CONVERSAO:
+                    raise ValueError("Esse arquivo não é de um modelo que o PYProg converte para este rádio.")
+                origem_canais = pg.Programacao(dados, chave_origem).canais
         except Exception as e:
             messagebox.showerror("Importar canais", str(e))
             return
         destino = self.prog.perfil
-        linhas = cv.converte(origem.canais, destino)
+        linhas = cv.converte(origem_canais, destino)
+        for l in linhas:                                 # avisos de tom do IC-2730A aparecem no motivo
+            if l.origem.numero in avisos:
+                l.motivos.extend(avisos[l.origem.numero])
         if not linhas:
             messagebox.showinfo("Importar canais", "Não há canais em uso no arquivo escolhido.")
             return
+        ocupados = {c.numero for c in self.prog.canais if not c.vazio}
         cu.JanelaRevisao(self.app, linhas, destino,
                          ao_importar=self._importa_canais,
-                         origem_nome=os.path.basename(caminho))
+                         origem_nome=os.path.basename(caminho),
+                         ocupados_atuais=ocupados)
 
-    def _importa_canais(self, canais):
-        """Coloca os canais convertidos na programação carregada. Não grava no rádio."""
-        if not messagebox.askyesno(
-                "Importar canais",
-                f"Substituir todos os canais da programação atual pelos {len(canais)} canais convertidos?",
-                parent=self.app.raiz):
-            return False
-        aplica_canais(self.prog, canais)
+    def _importa_canais(self, canais, manter=False):
+        """Coloca os canais convertidos na programação carregada. Não grava no rádio.
+        Com `manter`, os canais atuais ficam e os convertidos entram só nas posições vazias."""
+        if manter:
+            if not messagebox.askyesno(
+                    "Importar canais",
+                    f"Acrescentar os {len(canais)} canais convertidos aos canais atuais? "
+                    "Os canais que já estão no rádio não serão alterados.",
+                    parent=self.app.raiz):
+                return False
+            for c in canais:
+                self.prog.define_canal(c)
+        else:
+            if not messagebox.askyesno(
+                    "Importar canais",
+                    f"Substituir todos os canais da programação atual pelos {len(canais)} canais convertidos?",
+                    parent=self.app.raiz):
+                return False
+            aplica_canais(self.prog, canais)
         self.prog.tx_bloqueados = {}
         self._registra_edicao()
         self._atualiza_tudo()
@@ -618,6 +660,39 @@ class AbaProgramacao:
             novo = self.prog.decodifica(n, c.bruto)
             self.prog.define_canal(novo)
         self.alterado()
+
+    def colar_deslocando(self):
+        """Insere os canais copiados a partir do selecionado e empurra os seguintes para baixo.
+        Nada se perde: se algum canal ocupado sair pelo fim da lista, não faz nada."""
+        if self.app.ocupado or not self.prog or not self.copia:
+            return
+        sel = self._selecionados()
+        if not sel:
+            return
+        k = len(self.copia)
+        total = self.prog.perfil.total_canais
+        inicio = min(sel)
+        if inicio + k - 1 > total:
+            messagebox.showinfo("Canais", "Os canais copiados não cabem a partir do canal selecionado.")
+            return
+        if any(c.p is not self.prog.perfil for c in self.copia):
+            messagebox.showinfo("Canais", "Os canais copiados são de outro modelo de rádio. Use Editar para "
+                                          "criar o canal neste rádio.")
+            return
+        saem = [n for n in range(max(inicio, total - k + 1), total + 1) if not self.prog.canal(n).vazio]
+        if saem:
+            messagebox.showwarning("Canais", f"Os canais {saem[0]} a {saem[-1]} sairiam da lista. Apague ou "
+                                             "mova esses canais antes de inserir.")
+            return
+        if inicio + k <= total:
+            self.prog.reordena(inicio + k, list(range(inicio, total - k + 1)))
+        for n in range(inicio, inicio + k):
+            self.prog.tx_bloqueados.pop(n, None)
+        for i, c in enumerate(self.copia):
+            n = inicio + i
+            self.prog.define_canal(self.prog.decodifica(n, c.bruto))
+        self.alterado()
+        self.app.status.config(text=f"{k} canal(is) inserido(s) a partir do {inicio:03d}; os seguintes foram deslocados.")
 
     # ------------------------------------------------------------------- zonas
     def _monta_zonas(self):
@@ -825,13 +900,16 @@ class AbaProgramacao:
             self.vars_ajuste[chave] = v
 
     def _monta_ajustes_uv5r(self):
-        """UV-5R: todos os ajustes do driver do CHIRP, em grupos e submenus."""
+        """UV-5R: ajustes do driver do CHIRP. As seções (grupos e submenus) ficam no menu lateral;
+        aqui à direita aparece a seção escolhida."""
         self._vars_uv5r = []
         try:
             arv = aj5.arvore(self.prog.img)
         except Exception as e:
             ttk.Label(self.f_ajustes, text=f"Não foi possível ler os ajustes: {e}").pack(padx=10, pady=10)
             return
+        ttk.Label(self.f_ajustes, text="Os nomes de alguns ajustes ainda estão em inglês, como no programa da Icom.",
+                  style="Suave.TLabel").pack(anchor="w", padx=8, pady=(6, 0))
         tela = tk.Canvas(self.f_ajustes, highlightthickness=0, bg=tema.C["fundo"])
         rol = ttk.Scrollbar(self.f_ajustes, orient="vertical", command=tela.yview)
         area = ttk.Frame(tela)
@@ -847,16 +925,43 @@ class AbaProgramacao:
                                         tela.bind_all("<Button-5>", roda)))
         tela.bind("<Leave>", lambda e: (tela.unbind_all("<MouseWheel>"), tela.unbind_all("<Button-4>"),
                                         tela.unbind_all("<Button-5>")))
-        ttk.Label(area, text="Os nomes de alguns ajustes ainda estão em inglês, como no programa da Icom.",
-                  style="Suave.TLabel").grid(row=0, column=0, columnspan=2, sticky="w", padx=8, pady=(6, 0))
-        for i, grupo in enumerate(arv):
-            lf = ttk.LabelFrame(area, text=aj5.rotulo_grupo(grupo.get_name()), padding=8)
-            lf.grid(row=1 + i // 2, column=i % 2, sticky="nsew", padx=8, pady=6)
-            for _chave, rotulo, itens in aj5.submenus(grupo):
-                sf = ttk.LabelFrame(lf, text=rotulo, padding=6)
-                sf.pack(fill="x", pady=(0, 6))
-                for r, el in enumerate(itens):
-                    self._widget_uv5r(sf, r, el)
+        self._tela_ajustes, self._area_ajustes = tela, area
+        self._secoes_ajustes = {}      # sid -> [(rótulo do submenu, [ajustes])]
+        self._arvore_ajustes = []      # [(sid, rótulo, [filhos])] para o menu lateral
+        for gi, grupo in enumerate(arv):
+            gid = f"g:{gi}"
+            subs = [(rot, list(itens)) for _c, rot, itens in aj5.submenus(grupo)]
+            self._secoes_ajustes[gid] = subs            # à direita: os submenus do grupo, lado a lado
+            self._arvore_ajustes.append((gid, aj5.rotulo_grupo(grupo.get_name()), []))
+        self.mostra_secao_ajustes(self._arvore_ajustes[0][0] if self._arvore_ajustes else "")
+        self._avisa_secoes()
+
+    def _avisa_secoes(self):
+        getattr(self, "ao_mudar_ajustes", lambda: None)()
+
+    def secoes_ajustes(self):
+        """Seções de ajustes para o menu lateral: [(sid, rótulo, filhos)]. Vazio se o modelo não tem."""
+        return getattr(self, "_arvore_ajustes", [])
+
+    def secao_ajustes_atual(self):
+        return getattr(self, "_sid_ajustes", "")
+
+    def mostra_secao_ajustes(self, sid):
+        """Mostra à direita a seção de ajustes escolhida (grupo: todos os submenus dele; submenu: só ele)."""
+        mapa = getattr(self, "_secoes_ajustes", {})
+        if sid not in mapa:
+            return
+        area = self._area_ajustes
+        for w in area.winfo_children():
+            w.destroy()
+        self._vars_uv5r = []
+        self._sid_ajustes = sid
+        for i, (rot, itens) in enumerate(mapa[sid]):
+            sf = ttk.LabelFrame(area, text=rot, padding=6)
+            sf.grid(row=i // 2, column=i % 2, sticky="nsew", padx=8, pady=6)
+            for r, el in enumerate(itens):
+                self._widget_uv5r(sf, r, el)
+        self._tela_ajustes.yview_moveto(0)
 
     def _widget_uv5r(self, lf, r, el):
         valor = el.value
@@ -1080,6 +1185,7 @@ class AbaProgramacao:
             carimbo = time.strftime("%Y-%m-%d_%H-%M-%S")
             destino = os.path.join(self.app.pasta_backup(), f"Config_{carimbo}_{chave}{cr.sufixo_arquivo()}.img")
             cr.salva_img(destino, chave, dados, ident)
+            rb.poda(self.app.pasta_backup(), "Config_", chave)
             res.update(dados=dados, ident=cr.descreve_leitura(chave, dados, ident), arq=destino)
 
         def fim():
@@ -1130,6 +1236,7 @@ class AbaProgramacao:
                 carimbo = time.strftime("%Y-%m-%d_%H-%M-%S") + "_" + uuid.uuid4().hex[:8]
                 cr.salva_img(os.path.join(self.app.pasta_backup(), f"Antes_gravar_{carimbo}_{chave}.img"),
                              chave, atual, ident)
+                rb.poda(self.app.pasta_backup(), "Antes_gravar_", chave)
 
             registro = RegistroEnvio(self.app.pasta_backup(), "Programacao", chave, porta, ".img",
                                     lambda path: cr.salva_img(path, chave, dados, extra=extra))
@@ -1197,7 +1304,7 @@ class AbaProgramacao:
     def tx_radioamador(self, acao):
         if not self._exige_prog():
             return
-        numeros = pg.candidatos_radioamador(self.prog, acao)
+        numeros = pg.candidatos_radioamador(self.prog, acao, self.faixas(configuradas=True))
         if not numeros:
             messagebox.showinfo("TX radioamador", "Nenhum canal precisa dessa alteração.")
             return
@@ -1206,7 +1313,7 @@ class AbaProgramacao:
                  f"Liberar o TX de {len(numeros)} canais nas faixas de radioamador? "
                  "Sem TX anterior guardado, o canal passa a simplex (TX igual ao RX).")
         if not messagebox.askyesno("TX radioamador", texto +
-                "\n\nReferência de TX: 144 a 148, 220 a 225 e 430 a 440 MHz (radioamador) e 462 a 467 MHz (FRS). "
+                "\n\nReferência de TX: 144 a 148, 220 a 225 e 430 a 440 MHz (radioamador) e 462 a 467 MHz (FRS, padrão dos EUA, não é padrão Brasil). "
                 + ("A ação alcança todas as dez zonas, independentemente da busca/filtro." if self.prog.perfil.tem_zonas
                    else "A ação alcança todos os canais, independentemente da busca/filtro.") +
                 "\n\nA edição só será aplicada ao aparelho ao clicar em Gravar no rádio."):
@@ -1296,6 +1403,88 @@ class AbaProgramacao:
             pass
 
 
+class JanelaFaixas(tk.Toplevel):
+    """Faixas liberadas para TX (MHz), numa janela própria aberta pelo botão do Bloqueio de TX."""
+
+    def __init__(self, aba):
+        super().__init__(aba.app.raiz)
+        self.aba = aba
+        self.title("Faixas liberadas para transmissão")
+        self.transient(aba.app.raiz)
+        self.resizable(False, False)
+        f = ttk.Frame(self, padding=14)
+        f.pack(fill="both", expand=True)
+        ttk.Label(f, text="Faixas liberadas para transmissão (MHz)", font=aba.app.fonte_negrito).pack(anchor="w")
+        ttk.Label(f, style="Suave.TLabel", wraplength=600, justify="left", text=(
+            "Canais com TX fora destas faixas ficam bloqueados quando o controle de faixas está ligado. "
+            "O padrão é a faixa do radioamador brasileiro. O FRS (462 a 467 MHz) é padrão dos EUA, "
+            "não é padrão Brasil.")).pack(anchor="w", pady=(4, 8))
+        meio = ttk.Frame(f)
+        meio.pack(fill="both", expand=True)
+        self.tv = ttk.Treeview(meio, columns=("ini", "fim", "desc"), show="headings", height=6, selectmode="browse")
+        for c, t, w in (("ini", "Início (MHz)", 12), ("fim", "Fim (MHz)", 12), ("desc", "Descrição", 44)):
+            self.tv.heading(c, text=t)
+            self.tv.column(c, width=aba.app.largura_texto(w), anchor="w" if c == "desc" else "center")
+        self.tv.pack(side="left", fill="both", expand=True)
+        ent = ttk.LabelFrame(f, text="Incluir faixa", padding=10)
+        ent.pack(fill="x", pady=(10, 0))
+        self.n_ini, self.n_fim, self.n_desc = tk.StringVar(), tk.StringVar(), tk.StringVar()
+        for col, (rot, var, w) in enumerate((("Início (MHz)", self.n_ini, 12), ("Fim (MHz)", self.n_fim, 12),
+                                             ("Descrição", self.n_desc, 36))):
+            ttk.Label(ent, text=rot).grid(row=0, column=col, sticky="w", padx=(0 if col == 0 else 12, 0))
+            ttk.Entry(ent, textvariable=var, width=w).grid(row=1, column=col, sticky="we",
+                                                           padx=(0 if col == 0 else 12, 0), pady=(2, 0))
+        ent.columnconfigure(2, weight=1)
+        ttk.Button(ent, text="Adicionar", command=self.adiciona).grid(row=1, column=3, padx=(12, 0), pady=(2, 0))
+        bar = ttk.Frame(f)
+        bar.pack(fill="x", pady=(12, 0))
+        ttk.Button(bar, text="Remover selecionada", command=self.remove).pack(side="left")
+        ttk.Button(bar, text="Restaurar padrão", command=self.padrao).pack(side="left", padx=8)
+        ttk.Button(bar, text="Cancelar", command=self.destroy).pack(side="right")
+        ttk.Button(bar, text="OK", command=self.ok, style="Neutro.TButton").pack(side="right", padx=8)
+        self.fx = [list(x) for x in aba.faixas(configuradas=True)]
+        self.mostra()
+        self.bind("<Escape>", lambda e: self.destroy())
+
+    def mostra(self):
+        self.tv.delete(*self.tv.get_children())
+        for a, b, d in self.fx:
+            self.tv.insert("", "end", values=(f"{a:g}", f"{b:g}", d))
+
+    def adiciona(self):
+        try:
+            a = float(self.n_ini.get().replace(",", "."))
+            b = float(self.n_fim.get().replace(",", "."))
+        except ValueError:
+            messagebox.showerror("Faixas", "Informe início e fim em MHz (ex.: 144 e 148).", parent=self)
+            return
+        if b < a:
+            a, b = b, a
+        self.fx.append([a, b, self.n_desc.get().strip() or "Faixa adicional"])
+        self.fx.sort(key=lambda x: (x[0], x[1]))
+        self.n_ini.set("")
+        self.n_fim.set("")
+        self.n_desc.set("")
+        self.mostra()
+
+    def remove(self):
+        sel = self.tv.selection()
+        if sel:
+            del self.fx[self.tv.index(sel[0])]
+            self.mostra()
+
+    def padrao(self):
+        self.fx = [list(x) for x in pg.FAIXAS_LIBERADAS_PADRAO]
+        self.mostra()
+
+    def ok(self):
+        if not self.fx:
+            messagebox.showwarning("Faixas", "Mantenha ao menos uma faixa, ou use Restaurar padrão.", parent=self)
+            return
+        self.aba.salva_faixas([tuple(x) for x in self.fx])
+        self.destroy()
+
+
 class JanelaBloqueio(tk.Toplevel):
     """Faixas liberadas para TX e lista de canais fora delas (bloquear/desbloquear)."""
 
@@ -1314,29 +1503,12 @@ class JanelaBloqueio(tk.Toplevel):
         f = ttk.Frame(self, padding=10)
         f.pack(fill="both", expand=True)
 
-        lf = ttk.LabelFrame(f, text="Faixas liberadas para transmissão (MHz)", padding=8)
+        lf = ttk.LabelFrame(f, text="Verificação do TX", padding=8)
         lf.pack(fill="x")
-        self.tv_f = ttk.Treeview(lf, columns=("ini", "fim", "desc"), show="headings", height=4)
-        for c, t, w in (("ini", "Início", 10), ("fim", "Fim", 10), ("desc", "Descrição", 30)):
-            self.tv_f.heading(c, text=t)
-            self.tv_f.column(c, width=aba.app.largura_texto(w), anchor="w" if c == "desc" else "center")
-        self.tv_f.grid(row=0, column=0, rowspan=4, sticky="nsew")
-        ent = ttk.Frame(lf)
-        ent.grid(row=0, column=1, sticky="nw", padx=10)
-        self.n_ini, self.n_fim, self.n_desc = tk.StringVar(), tk.StringVar(), tk.StringVar()
-        for i, (rot, v, w) in enumerate((("Início", self.n_ini, 9), ("Fim", self.n_fim, 9),
-                                          ("Descrição", self.n_desc, 22))):
-            ttk.Label(ent, text=rot).grid(row=0, column=i, sticky="w", padx=2)
-            ttk.Entry(ent, textvariable=v, width=w).grid(row=1, column=i, padx=2)
-        bts = ttk.Frame(lf)
-        bts.grid(row=1, column=1, sticky="nw", padx=10, pady=6)
-        ttk.Button(bts, text="Adicionar faixa", command=self.adiciona_faixa).pack(side="left", padx=2)
-        ttk.Button(bts, text="Remover selecionada", command=self.remove_faixa).pack(side="left", padx=2)
-        ttk.Button(bts, text="Restaurar padrão", command=self.padrao_faixas).pack(side="left", padx=2)
         self.auto = tk.BooleanVar(value=aba.bloqueio_auto())
         ttk.Checkbutton(lf, text="Verificar automaticamente ao ler, abrir, editar e gravar",
-                        variable=self.auto, command=self._muda_auto).grid(row=2, column=1, sticky="w", padx=10)
-        lf.columnconfigure(0, weight=1)
+                        variable=self.auto, command=self._muda_auto).pack(anchor="w")
+        ttk.Button(lf, text="Configurar faixas liberadas...", command=self.abre_faixas).pack(anchor="w", pady=(8, 0))
 
         ttk.Button(f, text="Fechar", command=self.destroy).pack(side="bottom", anchor="e", pady=(8, 0))
         lc = ttk.LabelFrame(f, text="Canais fora das faixas liberadas", padding=8)
@@ -1380,40 +1552,9 @@ class JanelaBloqueio(tk.Toplevel):
 
         self.atualiza()
 
-    # faixas
-    def _preenche_faixas(self):
-        self.tv_f.delete(*self.tv_f.get_children())
-        for a, b, d in self.aba.faixas(configuradas=True):
-            self.tv_f.insert("", "end", values=(f"{a:g}", f"{b:g}", d))
-
-    def adiciona_faixa(self):
-        try:
-            a = float(self.n_ini.get().replace(",", "."))
-            b = float(self.n_fim.get().replace(",", "."))
-            if b < a:
-                a, b = b, a
-        except ValueError:
-            messagebox.showerror("Faixas", "Informe início e fim em MHz (ex.: 144 e 148).", parent=self)
-            return
-        fx = self.aba.faixas(configuradas=True) + [(a, b, self.n_desc.get().strip() or "Faixa adicional")]
-        self.aba.salva_faixas(sorted(fx))
-        self.n_ini.set("")
-        self.n_fim.set("")
-        self.n_desc.set("")
-        self.atualiza()
-
-    def remove_faixa(self):
-        sel = self.tv_f.selection()
-        if not sel:
-            return
-        i = self.tv_f.index(sel[0])
-        fx = self.aba.faixas(configuradas=True)
-        del fx[i]
-        self.aba.salva_faixas(fx)
-        self.atualiza()
-
-    def padrao_faixas(self):
-        self.aba.salva_faixas(list(pg.FAIXAS_LIBERADAS_PADRAO))
+    def abre_faixas(self):
+        janela = JanelaFaixas(self.aba)
+        self.wait_window(janela)
         self.atualiza()
 
     def _muda_auto(self):
@@ -1422,7 +1563,6 @@ class JanelaBloqueio(tk.Toplevel):
 
     # canais
     def atualiza(self):
-        self._preenche_faixas()
         self.tv.delete(*self.tv.get_children())
         cont = {"pendente": 0, "excecao": 0, "bloqueado": 0}
         prog, fx, exc = self.aba.prog, self.aba.faixas(configuradas=True), self.aba.excecoes()

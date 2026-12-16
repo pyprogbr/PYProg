@@ -12,7 +12,7 @@ import urllib.request
 import repetidoras as rep
 
 # Idêntico ao aprovado pela RepeaterBook. Não trocar a versão sem nova aprovação.
-USER_AGENT = "PYProg/1.0.2 (Windows; +mailto:pu2keu@gmail.com)"
+USER_AGENT = "PYProg/1.0.3 (Windows; +mailto:pu2keu@gmail.com)"
 URL_BASE = "https://www.repeaterbook.com/api/exportROW.php"
 ATRIBUICAO = "Data courtesy of RepeaterBook.com."
 TEMPO_LIMITE = 40
@@ -140,7 +140,7 @@ def normaliza_lista(brutos):
             "freq_mhz": saida,
             "duplex": duplex,
             "offset_mhz": offset,
-            "tom": "TSQL" if pl else ("Tone" if tsq else ""),
+            "tom": "Tone" if pl else ("TSQL" if tsq else ""),
             "r_tone": pl or tsq or None,
             "c_tone": pl or tsq or None,
             "dtcs": None,
